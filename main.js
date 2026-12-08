@@ -114,7 +114,7 @@ async function startAR(event) {
 
     let sceneLoaded = false;
     try {
-      const mod = await import(`./coding/scene${sceneNumber}.js?v=${Date.now()}`);
+      const mod = await import(`./assets/coding/scene${sceneNumber}.js?v=${Date.now()}`);
       const setupFn = mod[`setupScene${sceneNumber}`] || mod.setupScene;
 
       if (typeof setupFn === 'function') {
@@ -129,7 +129,7 @@ async function startAR(event) {
         }
       }
     } catch (modErr) {
-      console.warn(`Modul ./coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
+      console.warn(` ./assets/coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
     }
 
     if (!sceneLoaded) {
