@@ -73,7 +73,7 @@ function createRingTexture() {
 // setupScene2({ hintText: { murut: '...' } })
 const DEFAULT_HINT_TEXT = {
   eng: 'Tap the fireplace!',
-  bm: 'Ketuk perapian!'
+  bm: 'Klik pada Api!'
 };
 
 export function setupScene2(options = {}) {
