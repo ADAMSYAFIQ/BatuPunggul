@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Legenda Batu Punggul — WebAR Studio 16</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Pacifico&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="web-page">
+  <audio id="bg-audio" loop preload="auto">
+    <source src="./assets/audio/celebrate.mp3" type="audio/mpeg" />
+  </audio>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#top" class="brand" aria-label="UMSKAL FKI Batu Punggul AR">
+        <span class="brand-badge">AR</span>
+        <span class="brand-titles">
+          <strong class="brand-fki">UMSKAL FKI</strong>
+          <span class="brand-sub">Batu Punggul AR</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Navigasi utama">
+        <a href="#about" id="nav-about">Sinopsis</a>
+        <a href="#how-to" id="nav-howto">3 Langkah</a>
+        <a href="#storytelling" id="nav-story">Narration</a>
+        <a href="#scenes" id="nav-scenes">12 Babak</a>
+        <a href="#help-faq" id="nav-help">Need Help &amp; FAQ</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="lang-switch" role="group" aria-label="Pilihan bahasa laman">
+          <button type="button" class="lang-btn active" data-lang="bm">BM</button>
+          <button type="button" class="lang-btn" data-lang="eng">ENG</button>
+        </div>
+
+        <button type="button" class="sound-toggle-btn" id="sound-toggle" aria-pressed="false">
+          <span id="sound-icon">🔇</span>
+          <span id="sound-text">Sound: OFF</span>
+        </button>
+
+        <a href="./ar.html" class="btn btn-ar-top" id="top-ar-btn">IMBAS AR</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="hero-program anim-fade-up" style="--delay: 0.05s;" id="hero-program">
+            BUKU CERITA INTERAKTIF WEBAR-STUDIO 16
+          </p>
+          <p class="hero-kicker anim-fade-up" style="--delay: 0.16s;" id="hero-kicker">
+            CERITA RAKYAT SABAH
+          </p>
+          <h1 class="hero-title anim-title-reveal" style="--delay: 0.28s;" id="hero-title">
+            Legenda Batu Punggul
+          </h1>
+          <p class="hero-desc anim-fade-up" style="--delay: 0.4s;" id="hero-desc">
+            Experience the Murut heritage of Sepulot, Sabah through interactive WebAR storytelling, cultural symbolism, and 3D exploration that bring Batu Punggul and Batu Tinagas closer to today’s audience.
+          </p>
+
+          <div class="hero-cta-row anim-fade-up" style="--delay: 0.5s;">
+            <a href="./ar.html" class="btn btn-primary" id="hero-ar-btn">IMBAS AR</a>
+            <a href="./viewer.html" class="btn btn-secondary" id="hero-3d-btn">No Book? View in 3D</a>
+          </div>
+        </div>
+
+        <div class="hero-visual anim-fade-up" style="--delay: 0.25s;">
+          <div class="hero-photo-frame murut-frame">
+            <img src="./assets/images/ARWebsite.png" alt="Ilustrasi AR Group Legenda Batu Punggul" />
+            <div class="hero-photo-footer">
+              <strong>LEGENDA BATU PUNGGUL</strong>
+              <span id="hero-img-caption">AR Group · Studio 16</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PEMISAH JELAS ANTARA HERO & SINOPSIS -->
+    <div class="hero-synopsis-divider" aria-hidden="true">
+      <span class="divider-line"></span>
+      <span class="divider-diamond">◆</span>
+      <span class="divider-line"></span>
+    </div>
+
+    <section id="about" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker" id="about-kicker">SINOPSIS CERITA</p>
+          <h2 class="section-title" id="about-title">Kisah &amp; Pengajaran Dari Sepulot</h2>
+        </div>
+
+        <div class="synopsis-box">
+          <p id="synopsis-text">
+            Di pedalaman Sepulot, masyarakat Murut hidup berlandaskan adat, hormat-menghormati, dan keseimbangan dengan alam sekeliling. Legenda Batu Punggul dan Batu Tinagas merakamkan perjalanan kisah warisan tempatan yang menjadi ingatan bersama tentang sikap, budi bahasa, dan tanggungjawab memelihara aturan hidup.
+          </p>
+          <blockquote class="moral-callout" id="moral-text">
+            “Sebagai manusia, kita hendaklah menghormati alam dan segala ciptaanNya, kerana apabila kita alpa dan melanggar larangan adat, kelalaian serta keangkuhan itu akhirnya akan mengundang padah dan penyesalan yang kekal dalam ingatan.”
+          </blockquote>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-to" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker" id="howto-kicker">INTERAKTIF</p>
+          <h2 class="section-title" id="howto-title">Experience in 3 Simple Steps</h2>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-box step-1" tabindex="0">
+            <div class="step-top">
+              <span class="step-num">STEP 01</span>
+              <span class="step-tag">Kamera</span>
+            </div>
+            <h3 id="s1-title">Buka IMBAS AR</h3>
+            <p id="s1-desc">Klik butang IMBAS AR dan benarkan akses kamera pada peranti anda.</p>
+          </article>
+
+          <article class="step-box step-2" tabindex="0">
+            <div class="step-top">
+              <span class="step-num">STEP 02</span>
+              <span class="step-tag">Penanda</span>
+            </div>
+            <h3 id="s2-title">Halakan Pada Ilustrasi</h3>
+            <p id="s2-desc">Arahkan kamera ke ilustrasi AR Group / Batu Punggul di bawah cahaya yang jelas.</p>
+          </article>
+
+          <article class="step-box step-3" tabindex="0">
+            <div class="step-top">
+              <span class="step-num">STEP 03</span>
+              <span class="step-tag">3D &amp; Audio</span>
+            </div>
+            <h3 id="s3-title">Terokai 3D &amp; Narasi</h3>
+            <p id="s3-desc">Nikmati pengalaman AR atau buka 3D Viewer untuk mendengar audio naratif.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="storytelling" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker" id="nar-kicker">NARRATION</p>
+          <h2 class="section-title" id="nar-title">Multilingual Storytelling</h2>
+        </div>
+
+        <div class="nar-grid">
+          <article class="nar-card nar-card-bm">
+            <span class="nar-badge">BM</span>
+            <h3>PENCERITAAN LENGKAP 12 HALAMAN DALAM BAHASA MELAYU</h3>
+            <p id="nar-bm-note">Akses naratif lengkap 12 halaman dalam Bahasa Melayu di modul penceritaan &amp; audio.</p>
+          </article>
+
+          <article class="nar-card nar-card-eng">
+            <span class="nar-badge">ENGLISH</span>
+            <h3>COMPLETE 12-PAGE NARRATION IN ENGLISH</h3>
+            <p id="nar-eng-note">Full 12-page narration available in English for broader cultural appreciation.</p>
+          </article>
+
+          <article class="nar-card nar-card-murut">
+            <span class="nar-badge">MURUT</span>
+            <h3>RINGGOHO NOH CARITA HITU RANDALOM NU MURUT</h3>
+            <p id="nar-murut-note">Abulie ka juga angkiringoh ra kasaluruhan nu carita hitu randalom nu Murut.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="scenes" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker" id="scenes-kicker">BABAK CERITA</p>
+          <h2 class="section-title" id="scenes-title">12 Scenes</h2>
+        </div>
+
+        <div class="scenes-image-grid">
+          <article class="scene-img-card" data-scene="1" tabindex="0" role="button" aria-label="Scene 1 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene1.png" alt="Scene 1" loading="lazy" />
+              <span class="scene-num-pill">01</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="2" tabindex="0" role="button" aria-label="Scene 2 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene2.png" alt="Scene 2" loading="lazy" />
+              <span class="scene-num-pill">02</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="3" tabindex="0" role="button" aria-label="Scene 3 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene3.png" alt="Scene 3" loading="lazy" />
+              <span class="scene-num-pill">03</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="4" tabindex="0" role="button" aria-label="Scene 4 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene4.png" alt="Scene 4" loading="lazy" />
+              <span class="scene-num-pill">04</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="5" tabindex="0" role="button" aria-label="Scene 5 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene5.png" alt="Scene 5" loading="lazy" />
+              <span class="scene-num-pill">05</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="6" tabindex="0" role="button" aria-label="Scene 6 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene6.png" alt="Scene 6" loading="lazy" />
+              <span class="scene-num-pill">06</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="7" tabindex="0" role="button" aria-label="Scene 7 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene7.png" alt="Scene 7" loading="lazy" />
+              <span class="scene-num-pill">07</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="8" tabindex="0" role="button" aria-label="Scene 8 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene8.png" alt="Scene 8" loading="lazy" />
+              <span class="scene-num-pill">08</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="9" tabindex="0" role="button" aria-label="Scene 9 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene9.png" alt="Scene 9" loading="lazy" />
+              <span class="scene-num-pill">09</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="10" tabindex="0" role="button" aria-label="Scene 10 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene10.png" alt="Scene 10" loading="lazy" />
+              <span class="scene-num-pill">10</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="11" tabindex="0" role="button" aria-label="Scene 11 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene11.png" alt="Scene 11" loading="lazy" />
+              <span class="scene-num-pill">11</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+
+          <article class="scene-img-card" data-scene="12" tabindex="0" role="button" aria-label="Scene 12 - Tap to Read">
+            <div class="scene-img-frame">
+              <img src="./assets/images/scene12.png" alt="Scene 12" loading="lazy" />
+              <span class="scene-num-pill">12</span>
+            </div>
+            <div class="scene-card-bar">
+              <span class="tap-read-btn">Tap to Read</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="help-faq" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker" id="help-kicker">NEED HELP &amp; SOALAN LAZIM</p>
+          <h2 class="section-title" id="help-title">Need Help / Soalan Lazim (FAQ)</h2>
+        </div>
+
+        <div class="faq-stack">
+          <details class="faq-card" open>
+            <summary>Kamera tidak terbuka apabila menekan IMBAS AR?</summary>
+            <p>Benarkan kebenaran kamera (Allow Camera) pada pelayar dan pastikan aplikasi kamera lain tidak sedang aktif.</p>
+          </details>
+
+          <details class="faq-card">
+            <summary>Tiada buku atau kad penanda fizikal — bagaimana mahu melihat?</summary>
+            <p>Klik <strong>No Book? View in 3D</strong> untuk membuka 3D Viewer dan memainkan audio naratif BM, ENG, atau Murut.</p>
+          </details>
+
+          <details class="faq-card">
+            <summary>Bagaimana cara menghidupkan atau mematikan bunyi latar?</summary>
+            <p>Gunakan butang <strong>Sound: OFF / ON</strong> di bahagian atas laman untuk mengawal audio instrumental Murut.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+ <footer class="interactive-footer" id="studio-footer">
+    <div class="container footer-inner">
+      <div class="footer-header-row">
+        <div>
+          <h2 class="footer-heading">LEGENDA BATU PUNGGUL — WebAR Storybook</h2>
+        </div>
+
+        <div class="footer-tabs" role="tablist" aria-label="Maklumat projek Studio 16"> 
+        </div>
+      </div>
+
+      <div class="footer-cards-grid">
+        <div class="footer-info-card">
+          <p class="footer-course-line">
+            <button type="button" class="ftab active" data-panel="course">Kursus &amp; Projek</button>
+            <strong> ◆ Legenda Batu Punggul</strong>, Projek Kursus <strong>IT32603 REALITI DIPERKAYA (AUGMENTED REALITY)</strong>
+          </p>
+        </div>
+
+        <div class="footer-info-card">
+          <p class="footer-team-line">
+            <button type="button" class="ftab" data-panel="team">Ahli Studio 16</button>
+            ◆ <strong>ADAM SYAFIQ</strong></strong> ◆ <strong>SITI AISAH</strong> ◆ <strong>SHAHREZAH SHAHZERAH</strong> ◆ <strong>MOHAMMAD FAKHRUL HASHIM</strong>
+          </p>
+        </div>
+
+        <div class="footer-info-card">
+          <p>
+            <button type="button" class="ftab" data-panel="faculty">FKI UMSKAL &amp; Penyelia</button>
+            <strong>◆Fakulti Komputeran dan Informatik (FKI), UMSKAL</strong> ◆ Diselia oleh <strong>Sir Ryan Maconell Andiras</strong>
+          </p>
+        </div>
+      </div>
+
+      <div class="footer-bottom-bar">
+        <span>© 2026 Studio 16 · FKI UMSKAL</span>
+        <div class="footer-quick-links">
+          <a href="#top">Kembali ke Atas ↑</a>
+          <a href="./ar.html">Imbas AR</a>
+          <a href="./viewer.html">3D Viewer</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- MODAL LAYAR PENERANGAN CERITA BABAK -->
+  <div class="scene-modal-backdrop" id="scene-modal" hidden>
+    <div class="scene-modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-scene-title">
+      <button type="button" class="scene-modal-close" id="close-scene-modal" aria-label="Tutup">✕</button>
+      <span class="modal-scene-badge" id="modal-scene-num">SCENE 01</span>
+      <h3 class="modal-scene-title" id="modal-scene-title">Tajuk Babak</h3>
+      <p class="modal-scene-story" id="modal-scene-story">Penerangan cerita babak akan dipaparkan di sini.</p>
+      <div class="modal-nav-row">
+        <button type="button" class="modal-step-btn" id="prev-scene-btn">← Sebelumnya</button>
+        <button type="button" class="modal-step-btn" id="next-scene-btn">Seterusnya →</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const langBtns = document.querySelectorAll('.lang-btn');
+    const soundBtn = document.getElementById('sound-toggle');
+    const soundIcon = document.getElementById('sound-icon');
+    const soundText = document.getElementById('sound-text');
+    const bgAudio = document.getElementById('bg-audio');
+
+    const i18n = {
+      bm: {
+        navAbout: 'Sinopsis',
+        navHowto: '3 Langkah',
+        navStory: 'Narration',
+        navScenes: '12 Babak',
+        navHelp: 'Need Help & FAQ',
+        heroProgram: 'BUKU CERITA INTERAKTIF WEBAR-STUDIO 16',
+        heroKicker: 'CERITA RAKYAT SABAH',
+        heroTitle: 'Legenda Batu Punggul',
+        heroDesc: 'Experience the Murut heritage of Sepulot, Sabah through interactive WebAR storytelling, cultural symbolism, and 3D exploration that bring Batu Punggul and Batu Tinagas closer to today’s audience.',
+        hero3d: 'No Book? View in 3D',
+        aboutKicker: 'SINOPSIS CERITA',
+        aboutTitle: 'Kisah & Pengajaran Dari Sepulot',
+        howtoKicker: 'INTERAKTIF',
+        howtoTitle: 'EXPERIENCE IN 3 SIMPLE STEPS',
+        narKicker: 'NARRATION',
+        narTitle: 'PENCERITAAN PELBAGAI BAHASA',
+        scenesKicker: 'BABAK CERITA',
+        scenesTitle: '12 Scenes',
+        helpKicker: 'NEED HELP & FAQ',
+        helpTitle: 'Need Help / Soalan Lazim',
+        soundOff: 'Sound: OFF',
+        soundOn: 'Sound: ON'
+      },
+      eng: {
+        navAbout: 'Synopsis',
+        navHowto: '3 Steps',
+        navStory: 'Narration',
+        navScenes: '12 Scenes',
+        navHelp: 'Need Help & FAQ',
+        heroProgram: 'BUKU CERITA INTERAKTIF WEBAR-STUDIO 16',
+        heroKicker: 'SABAH FOLKLORE · CERITA RAKYAT SABAH',
+        heroTitle: 'Legenda Batu Punggul',
+        heroDesc: 'Experience the Murut heritage of Sepulot, Sabah through interactive WebAR storytelling, cultural symbolism, and 3D exploration that bring Batu Punggul and Batu Tinagas closer to today’s audience.',
+        hero3d: 'No Book? View in 3D',
+        aboutKicker: 'STORY SYNOPSIS',
+        aboutTitle: 'Story & Lesson From Sepulot',
+        howtoKicker: 'INTERACTIVE',
+        howtoTitle: 'EXPERIENCE IN 3 SIMPLE STEPS',
+        narKicker: 'NARRATION',
+        narTitle: 'Multilingual Storytelling',
+        scenesKicker: 'STORY SCENES',
+        scenesTitle: '12 Scenes',
+        helpKicker: 'NEED HELP & FAQ',
+        helpTitle: 'Need Help / Soalan Lazim ',
+        soundOff: 'Sound: OFF',
+        soundOn: 'Sound: ON'
+      }
+    };
+
+    let activeLang = 'bm';
+
+    function setLanguage(lang) {
+      activeLang = lang;
+      const t = i18n[lang];
+      document.getElementById('nav-about').textContent = t.navAbout;
+      document.getElementById('nav-howto').textContent = t.navHowto;
+      document.getElementById('nav-story').textContent = t.navStory;
+      document.getElementById('nav-scenes').textContent = t.navScenes;
+      document.getElementById('nav-help').textContent = t.navHelp;
+      document.getElementById('hero-program').textContent = t.heroProgram;
+      document.getElementById('hero-kicker').textContent = t.heroKicker;
+      document.getElementById('hero-title').textContent = t.heroTitle;
+      document.getElementById('hero-desc').textContent = t.heroDesc;
+      document.getElementById('hero-3d-btn').textContent = t.hero3d;
+      document.getElementById('about-kicker').textContent = t.aboutKicker;
+      document.getElementById('about-title').textContent = t.aboutTitle;
+      document.getElementById('howto-kicker').textContent = t.howtoKicker;
+      document.getElementById('howto-title').textContent = t.howtoTitle;
+      document.getElementById('nar-kicker').textContent = t.narKicker;
+      document.getElementById('nar-title').textContent = t.narTitle;
+      document.getElementById('scenes-kicker').textContent = t.scenesKicker;
+      document.getElementById('scenes-title').textContent = t.scenesTitle;
+      document.getElementById('help-kicker').textContent = t.helpKicker;
+      document.getElementById('help-title').textContent = t.helpTitle;
+
+      const playing = bgAudio && !bgAudio.paused;
+      soundText.textContent = playing ? t.soundOn : t.soundOff;
+
+      langBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.lang === lang));
+    }
+
+    langBtns.forEach((btn) => {
+      btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
+    });
+
+    soundBtn.addEventListener('click', async () => {
+      if (!bgAudio) return;
+      try {
+        if (bgAudio.paused) {
+          await bgAudio.play();
+          soundBtn.setAttribute('aria-pressed', 'true');
+          soundBtn.classList.add('is-on');
+          soundIcon.textContent = '🔊';
+          soundText.textContent = i18n[activeLang].soundOn;
+        } else {
+          bgAudio.pause();
+          soundBtn.setAttribute('aria-pressed', 'false');
+          soundBtn.classList.remove('is-on');
+          soundIcon.textContent = '🔇';
+          soundText.textContent = i18n[activeLang].soundOff;
+        }
+      } catch (err) {
+        soundBtn.classList.add('is-on');
+        soundIcon.textContent = '🔊';
+        soundText.textContent = i18n[activeLang].soundOn;
+      }
+    });
+
+    const ftabs = document.querySelectorAll('.ftab');
+    const detailBox = document.getElementById('footer-detail-box');
+    const footerNotes = {
+      course: 'Kursus IT32603 REALITI DIPERKAYA (AUGMENTED REALITY) — Menggabungkan cerita rakyat Murut dengan pengalaman WebAR & 3D.',
+      team: 'Ahli Studio 16: Adam Syafiq, Siti Aisah, Shahrezah Shahzerah, dan Mohammad Fakhrul Hashim.',
+      faculty: 'Fakulti Komputeran dan Informatik (FKI), UMSKAL — Diselia oleh Sir Ryan Maconell Andiras.'
+    };
+
+    ftabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        ftabs.forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        detailBox.textContent = footerNotes[tab.dataset.panel];
+      });
+    });
+
+    const sceneStories = {
+      1: {
+        bmTitle: 'Scene 01 · Kedamaian di Sepulot',
+        bmText: 'Jauh di pedalaman Sepulot, tersergam Rumah Panjang Punggul dan Rumah Panjang Tinagas. Penduduknya hidup aman mengamalkan adat warisan. Namun, seiring waktu mereka mula leka dan melupakan pantang larang pemali.',
+        engTitle: 'Scene 01 · Peace in Sepulot',
+        engText: 'Deep in the interior of Sepulot stood the Punggul Longhouse and Tinagas Longhouse. The villagers lived peacefully practicing ancestral customs, yet over time they grew careless and began forgetting sacred taboos.'
+      },
+      2: {
+        bmTitle: 'Scene 02 · Pesta Tinauh',
+        bmText: 'Pada suatu malam, pesta Tinauh diadakan dengan begitu meriah! Bunyi gong dan sorakan bergema sepanjang malam. Tanpa disedari, api di dapur utama Rumah Panjang Punggul terpadam sepenuhnya.',
+        engTitle: 'Scene 02 · The Tinauh Feast',
+        engText: 'One night, the Tinauh feast was celebrated lively with gongs and cheers echoing through the night. Unnoticed by all, the fire in the main hearth of the Punggul Longhouse went out completely.'
+      },
+      3: {
+        bmTitle: 'Scene 03 · Pemali Tengah Malam',
+        bmText: 'Keadaan bertukar panik dalam kegelapan! Menyalakan api baharu pada waktu tengah malam semasa pesta adalah pemali besar. Kerana takut, mereka menjerit merentasi sungai meminta bara api daripada Rumah Panjang Tinagas.',
+        engTitle: 'Scene 03 · Midnight Taboo',
+        engText: 'Panic broke out in the dark! Lighting a new fire at midnight during a feast was a grave taboo. Out of fear, they shouted across the river asking for glowing embers from the Tinagas Longhouse.'
+      },
+      4: {
+        bmTitle: 'Scene 04 · Kekejaman Terhadap Anjing',
+        bmText: 'Pemuda Tinagas yang leka berpesta enggan berjalan merentasi malam yang gelap. Sebaliknya, mereka bertindak kejam dengan mengikat kayu api pada badan seekor anjing. Mereka memaksa anjing itu berenang menyeberangi sungai.',
+        engTitle: 'Scene 04 · Cruelty to the Dog',
+        engText: 'The Tinagas youths, caught up in their celebration, refused to walk through the dark night. Instead, they cruelly tied firewood onto a dog and forced it to swim across the river.'
+      },
+      5: {
+        bmTitle: 'Scene 05 · Simpati Magun',
+        bmText: 'Anjing itu bergelut lalu hanyut semula ke tebing. Magun yang kasihan cuba melepaskan ikatan kayu tersebut, tetapi dia ditolak kasar. Pemuda yang zalim itu membuang semula anjing tersebut ke dalam air.',
+        engTitle: 'Scene 05 · Magun’s Compassion',
+        engText: 'The dog struggled and drifted back to the riverbank. Compassionate Magun tried to untie the wood, but he was shoved aside harshly as the cruel youth threw the dog back into the water.'
+      },
+      6: {
+        bmTitle: 'Scene 06 · Ayam Jantan Dipaksa Terbang',
+        bmText: 'Apabila anjing itu terkulai kehabisan tenaga, mereka menangkap pula seekor ayam jantan. Ayam itu dipaksa terbang menyeberangi sungai yang gelap sambil membawa bara api di badannya.',
+        engTitle: 'Scene 06 · The Rooster Forced to Fly',
+        engText: 'When the dog collapsed from exhaustion, they caught a rooster instead and forced it to fly across the dark river carrying burning embers on its body.'
+      },
+      7: {
+        bmTitle: 'Scene 07 · Amaran Aki Solongan',
+        bmText: 'Penduduk bukannya kasihan, malah bersorak dan ketawa menghina. Ketua Kampung, Aki Solongan, tampil memberi amaran keras bahawa mendera haiwan melanggar pemali berat dan membangkitkan kemurkaan Aki Kaulung!',
+        engTitle: 'Scene 07 · Aki Solongan’s Warning',
+        engText: 'Instead of showing mercy, the crowd cheered and laughed mockingly. Village Chief Aki Solongan stepped forward to warn them sternly that abusing animals violated a grave taboo and would provoke the wrath of Aki Kaulung!'
+      },
+      8: {
+        bmTitle: 'Scene 08 · Bermulanya Sumpahan Tulah',
+        bmText: 'Amaran itu dihiraukan. Tiba-tiba, air Sungai Sepulut bertukar merah dan bergelora dahsyat! Langit malam bertukar ungu gelap, manakala petir gergasi membelah malam menandakan bermulanya sumpahan tulah.',
+        engTitle: 'Scene 08 · Beginning of the Curse',
+        engText: 'The warning went unheeded. Suddenly, the waters of the Sepulot River turned blood-red and churned violently! The night sky turned dark purple as giant lightning split the sky, signaling the start of the curse.'
+      },
+      9: {
+        bmTitle: 'Scene 09 · Ribut & Gegaran Dahsyat',
+        bmText: 'Ribut kencang dan gegaran kuat melanda kedua-dua rumah panjang tanpa henti, membuatkan seluruh lembah Sepulot diselubungi ketakutan atas pelanggaran pemali berat tersebut.',
+        engTitle: 'Scene 09 · Fierce Storm & Tremors',
+        engText: 'Relentless storms and earth-shaking tremors struck both longhouses, filling the Sepulot valley with dread over the broken taboo.'
+      },
+      10: {
+        bmTitle: 'Scene 10 · Sumpahan Menjadi Batu',
+        bmText: 'Kemurkaan alam memuncak apabila seluruh struktur Rumah Panjang Punggul dan Rumah Panjang Tinagas mula mengeras dan bertukar menjadi batu pejal.',
+        engTitle: 'Scene 10 · Turned Into Solid Stone',
+        engText: 'Nature’s wrath peaked as the structures of both Punggul Longhouse and Tinagas Longhouse hardened and transformed into solid limestone.'
+      },
+      11: {
+        bmTitle: 'Scene 11 · Batu Punggul & Batu Tinagas',
+        bmText: 'Keesokan paginya, suasana di Sepulot menjadi sunyi sepi. Rumah Panjang Punggul telah menjelma menjadi tiang batu kapur gergasi dikenali sebagai Batu Punggul, manakala Rumah Panjang Tinagas bertukar menjadi Batu Tinagas.',
+        engTitle: 'Scene 11 · Batu Punggul & Batu Tinagas',
+        engText: 'The next morning, Sepulot fell completely silent. The Punggul Longhouse had transformed into a giant limestone pillar known as Batu Punggul, while the Tinagas Longhouse became Batu Tinagas.'
+      },
+      12: {
+        bmTitle: 'Scene 12 · Peringatan Abadi',
+        bmText: 'Aki Solongan dan Magun menceritakan semula kisah ini dari generasi ke generasi. Batu Punggul kekal berdiri sebagai peringatan abadi untuk sentiasa menyayangi haiwan, menghormati alam dan sentiasa bersikap rendah diri.',
+        engTitle: 'Scene 12 · An Eternal Reminder',
+        engText: 'Aki Solongan and Magun passed this story down from generation to generation. Batu Punggul stands forever as an eternal reminder to love animals, respect nature, and remain humble.'
+      }
+    };
+
+    const sceneCards = document.querySelectorAll('.scene-img-card');
+    const sceneModal = document.getElementById('scene-modal');
+    const closeSceneModalBtn = document.getElementById('close-scene-modal');
+    const modalSceneNum = document.getElementById('modal-scene-num');
+    const modalSceneTitle = document.getElementById('modal-scene-title');
+    const modalSceneStory = document.getElementById('modal-scene-story');
+    const prevSceneBtn = document.getElementById('prev-scene-btn');
+    const nextSceneBtn = document.getElementById('next-scene-btn');
+
+    let currentSceneId = 1;
+
+    function openSceneModal(id) {
+      currentSceneId = Number(id);
+      const item = sceneStories[currentSceneId];
+      const isEng = activeLang === 'eng';
+
+      modalSceneNum.textContent = `SCENE ${String(currentSceneId).padStart(2, '0')} / 12`;
+      modalSceneTitle.textContent = isEng ? item.engTitle : item.bmTitle;
+      modalSceneStory.textContent = isEng ? item.engText : item.bmText;
+
+      sceneModal.hidden = false;
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeSceneModal() {
+      sceneModal.hidden = true;
+      document.body.style.overflow = '';
+    }
+
+    sceneCards.forEach((card) => {
+      card.addEventListener('click', () => openSceneModal(card.dataset.scene));
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openSceneModal(card.dataset.scene);
+        }
+      });
+    });
+
+    prevSceneBtn.addEventListener('click', () => {
+      const prevId = currentSceneId <= 1 ? 12 : currentSceneId - 1;
+      openSceneModal(prevId);
+    });
+
+    nextSceneBtn.addEventListener('click', () => {
+      const nextId = currentSceneId >= 12 ? 1 : currentSceneId + 1;
+      openSceneModal(nextId);
+    });
+
+    closeSceneModalBtn.addEventListener('click', closeSceneModal);
+
+    sceneModal.addEventListener('click', (e) => {
+      if (e.target === sceneModal) {
+        closeSceneModal();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !sceneModal.hidden) {
+        closeSceneModal();
+      }
+    });
+  </script>
+</body>
+</html>

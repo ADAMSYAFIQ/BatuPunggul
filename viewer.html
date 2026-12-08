@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teater 3D — Legenda Batu Punggul</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    body.viewer-page {
+      background: radial-gradient(circle at 50% 35%, rgba(220, 38, 38, 0.18), rgba(8, 8, 12, 0.98) 72%);
+      color: #fef3c7;
+    }
+
+    .theater-page-pill,
+    .lang-pill-group,
+    .story-caption-card {
+      background: rgba(16, 10, 12, 0.92);
+      border: 1.5px solid rgba(251, 191, 36, 0.65);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 18px rgba(220, 38, 38, 0.16);
+      color: #fef3c7;
+    }
+
+    .mini-step-btn,
+    .rail-icon-btn,
+    .transport-btn:not(.play-main),
+    .auto-pill-btn,
+    .lang-pill-btn {
+      background: rgba(20, 12, 14, 0.92);
+      color: #fbbf24;
+      border: 1.5px solid rgba(251, 191, 36, 0.6);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      transition: transform 0.15s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .mini-step-btn:hover,
+    .rail-icon-btn:hover,
+    .transport-btn:not(.play-main):hover,
+    .auto-pill-btn:hover,
+    .lang-pill-btn:hover {
+      background: linear-gradient(135deg, #dc2626, #7f1d1d);
+      color: #fffbeb;
+      transform: translateY(-1px);
+    }
+
+    .lang-pill-btn.active,
+    .auto-pill-btn.active {
+      background: linear-gradient(135deg, #ef4444, #991b1b);
+      color: #fffbeb;
+      border-color: #fbbf24;
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.55);
+    }
+
+    .transport-btn.play-main,
+    #play-pause-voice-btn {
+      background: linear-gradient(135deg, #ff2e2e, #991b1b);
+      color: #fffbeb;
+      border: 2px solid #fbbf24;
+      box-shadow: 0 0 22px rgba(255, 46, 46, 0.65), 0 6px 18px rgba(0, 0, 0, 0.55);
+      transform: scale(1.06);
+    }
+
+    .transport-btn.play-main:hover,
+    #play-pause-voice-btn:hover {
+      background: linear-gradient(135deg, #ff4d4d, #b91c1c);
+      box-shadow: 0 0 28px rgba(255, 77, 77, 0.85), 0 8px 22px rgba(0, 0, 0, 0.65);
+      transform: scale(1.12);
+    }
+
+    .ar-pill-link {
+      background: linear-gradient(135deg, #fbbf24, #d97706);
+      color: #14110f;
+      border: 1.5px solid #fef08a;
+      font-weight: 700;
+      box-shadow: 0 4px 18px rgba(245, 158, 11, 0.45);
+    }
+
+    .timeline-range {
+      accent-color: #ef4444;
+    }
+  </style>
+</head>
+<body class="web-page viewer-page">
+  <div class="theater-top-bar">
+    <div class="theater-page-pill">
+      <button type="button" class="mini-step-btn" id="prev-scene-btn" title="Halaman Sebelumnya">&lt;</button>
+      <span id="scene-counter">Hal. 1 / 12</span>
+      <button type="button" class="mini-step-btn" id="next-scene-btn" title="Halaman Seterusnya">&gt;</button>
+    </div>
+
+    <div class="theater-top-right">
+      <div class="lang-pill-group" role="group" aria-label="Pilihan Bahasa Narasi">
+        <button type="button" class="lang-pill-btn active voice-btn" data-lang="BM">BM</button>
+        <button type="button" class="lang-pill-btn voice-btn" data-lang="ENG">EN</button>
+        <button type="button" class="lang-pill-btn voice-btn" data-lang="MURUT">MURUT</button>
+      </div>
+      <a href="./ar.html" class="ar-pill-link">Imbas AR</a>
+    </div>
+  </div>
+
+  <div class="theater-side-rail" aria-label="Kawalan Sudut dan Info">
+    <button type="button" class="rail-icon-btn" id="reset-cam-btn" title="Set Semula Sudut">↻</button>
+    <button type="button" class="rail-icon-btn" id="toggle-rotate-btn" title="Auto Putar">✦</button>
+    <button type="button" class="rail-icon-btn" id="toggle-caption-btn" title="Teks Cerita">▤</button>
+  </div>
+
+  <main class="viewer-wrap">
+    <div class="container">
+      <section class="viewer-box">
+        <div class="viewer-stage-shell">
+          <div id="viewer-3d-stage" class="viewer-3d-stage" aria-label="Model 3D Legenda Batu Punggul"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="theater-bottom-dock">
+    <div class="story-caption-card" id="story-caption-card">
+      <span class="story-caption-title" id="viewer-scene-heading">Legenda Batu Punggul — Scene 1</span>
+      <p class="story-caption-text" id="voice-status">Seret untuk memusingkan model 3D atau tekan butang Main untuk audio narasi.</p>
+    </div>
+
+    <div class="timeline-row">
+      <span id="audio-current-time">0:00</span>
+      <input type="range" id="audio-seek" class="timeline-range" min="0" max="100" value="0" step="0.1" />
+      <span id="audio-duration">0:10</span>
+    </div>
+
+    <div class="transport-controls">
+      <button type="button" class="transport-btn" id="step-prev-btn" title="Scene Sebelumnya">&lt;</button>
+      <button type="button" class="transport-btn play-main" id="play-pause-voice-btn" title="Main / Jeda">▶</button>
+      <button type="button" class="transport-btn" id="step-next-btn" title="Scene Seterusnya">&gt;</button>
+      <button type="button" class="auto-pill-btn" id="auto-advance-btn" title="Auto ke Scene Seterusnya">Auto</button>
+    </div>
+
+    <audio id="voice-audio" preload="metadata"></audio>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const MODEL_FOLDER = './assets/models/';
+    const AUDIO_BASE_FOLDER = './assets/audio/';
+    const TOTAL_SCENES = 12;
+
+    const LANG_CONFIG = {
+      BM: { folder: 'malay', label: 'malay' },
+      ENG: { folder: 'eng', label: 'eng' },
+      MURUT: { folder: 'murut', label: 'murut' },
+    };
+
+    const AUDIO_EXTENSIONS = ['mp3', 'mpeg'];
+
+    const scenes = Array.from({ length: TOTAL_SCENES }, (_, i) => ({
+      num: i + 1,
+      title: `Scene ${i + 1}`,
+      src: `${MODEL_FOLDER}scene${i + 1}.glb`,
+    }));
+
+    const getAudioCandidates = (sceneNum, lang) => {
+      const cfg = LANG_CONFIG[lang] || LANG_CONFIG.BM;
+      return AUDIO_EXTENSIONS.map(
+        (ext) => `${AUDIO_BASE_FOLDER}${cfg.folder}/AR page ${sceneNum} ${cfg.label}.${ext}`
+      );
+    };
+
+    let currentSceneIndex = 0;
+    let currentModel = null;
+    let mixer = null;
+    let loadToken = 0;
+    let autoAdvance = false;
+    let selectedLang = 'BM';
+    let audioCandidates = [];
+    let audioCandidateIndex = 0;
+
+    const stageEl = document.getElementById('viewer-3d-stage');
+    const sceneHeading = document.getElementById('viewer-scene-heading');
+    const sceneCounter = document.getElementById('scene-counter');
+    const prevSceneBtn = document.getElementById('prev-scene-btn');
+    const nextSceneBtn = document.getElementById('next-scene-btn');
+    const stepPrevBtn = document.getElementById('step-prev-btn');
+    const stepNextBtn = document.getElementById('step-next-btn');
+    const resetCamBtn = document.getElementById('reset-cam-btn');
+    const toggleRotateBtn = document.getElementById('toggle-rotate-btn');
+    const toggleCaptionBtn = document.getElementById('toggle-caption-btn');
+    const captionCard = document.getElementById('story-caption-card');
+    const autoAdvanceBtn = document.getElementById('auto-advance-btn');
+
+    const voiceBtns = document.querySelectorAll('.voice-btn');
+    const voiceAudio = document.getElementById('voice-audio');
+    const voiceStatus = document.getElementById('voice-status');
+    const playPauseBtn = document.getElementById('play-pause-voice-btn');
+    const audioSeek = document.getElementById('audio-seek');
+    const currentTimeEl = document.getElementById('audio-current-time');
+    const durationEl = document.getElementById('audio-duration');
+
+    const scene = new THREE.Scene();
+
+    const getStageSize = () => ({
+      w: Math.max(300, stageEl.clientWidth || window.innerWidth),
+      h: Math.max(300, stageEl.clientHeight || window.innerHeight),
+    });
+
+    const { w: initW, h: initH } = getStageSize();
+    const camera = new THREE.PerspectiveCamera(45, initW / initH, 0.01, 200);
+    camera.position.set(0, 1.2, 3.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(initW, initH);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    stageEl.innerHTML = '';
+    stageEl.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 1.0;
+
+    // Hadkan jarak zoom supaya tidak tembus tanah atau hilang terlalu jauh
+    controls.minDistance = 0.8;
+    controls.maxDistance = 6.0;
+
+    // Cegah kamera menyelam ke bawah permukaan tanah
+    controls.maxPolarAngle = Math.PI * 0.48;
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b4d42, 1.75);
+    hemiLight.position.set(0, 20, 0);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.5);
+    dirLight.position.set(4, 8, 5);
+    scene.add(dirLight);
+
+    const fillLight = new THREE.DirectionalLight(0xa7f3d0, 0.7);
+    fillLight.position.set(-4, 3, -4);
+    scene.add(fillLight);
+
+    const modelRoot = new THREE.Group();
+    scene.add(modelRoot);
+
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+
+    let defaultCamPos = new THREE.Vector3(0, 1.2, 3.2);
+
+    function syncStageSize() {
+      const { w, h } = getStageSize();
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+
+    function fitCameraToObject(object) {
+      syncStageSize();
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) return;
+
+      const center = box.getCenter(new THREE.Vector3());
+      object.position.sub(center);
+
+      const fittedBox = new THREE.Box3().setFromObject(object);
+      const fittedSize = fittedBox.getSize(new THREE.Vector3());
+      const maxDim = Math.max(fittedSize.x, fittedSize.y, fittedSize.z) || 1;
+
+      const fov = THREE.MathUtils.degToRad(camera.fov);
+      const dist = (maxDim / 2 / Math.tan(fov / 2)) * 1.55;
+
+      controls.target.set(0, 0, 0);
+      defaultCamPos = new THREE.Vector3(dist * 0.65, dist * 0.42, dist);
+      camera.position.copy(defaultCamPos);
+
+      // Laraskan had zoom ikut saiz model supaya tidak terlalu dekat (tembus tanah) atau terlalu jauh (hilang)
+      controls.minDistance = Math.max(0.25, maxDim * 0.45);
+      controls.maxDistance = Math.max(3.5, maxDim * 3.2);
+      controls.maxPolarAngle = Math.PI * 0.48;
+
+      camera.near = Math.max(0.005, maxDim / 200);
+      camera.far = Math.max(100, maxDim * 30);
+      camera.updateProjectionMatrix();
+      controls.update();
+    }
+
+    function clearCurrentModel() {
+      mixer = null;
+      if (currentModel) {
+        modelRoot.remove(currentModel);
+        currentModel.traverse((child) => {
+          if (child.isMesh) {
+            child.geometry?.dispose();
+            if (Array.isArray(child.material)) {
+              child.material.forEach((m) => m.dispose());
+            } else {
+              child.material?.dispose();
+            }
+          }
+        });
+        currentModel = null;
+      }
+    }
+
+    function loadSceneModel(activeScene) {
+      const token = ++loadToken;
+      clearCurrentModel();
+
+      loader.load(
+        activeScene.src,
+        (gltf) => {
+          if (token !== loadToken) return;
+
+          currentModel = gltf.scene;
+          modelRoot.add(currentModel);
+          fitCameraToObject(currentModel);
+
+          if (gltf.animations && gltf.animations.length > 0) {
+            mixer = new THREE.AnimationMixer(currentModel);
+            gltf.animations.forEach((clip) => {
+              mixer.clipAction(clip).play();
+            });
+          }
+        },
+        undefined,
+        (err) => {
+          if (token !== loadToken) return;
+          const fullUrl = new URL(activeScene.src, window.location.href).href;
+          console.error('3D Viewer gagal memuatkan:', fullUrl, err);
+        }
+      );
+    }
+
+    const formatTime = (sec) => {
+      if (!Number.isFinite(sec) || sec < 0) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${String(s).padStart(2, '0')}`;
+    };
+
+    const tryLoadCandidate = async ({ autoPlay = false } = {}) => {
+      const activeScene = scenes[currentSceneIndex];
+
+      if (audioCandidateIndex >= audioCandidates.length) {
+        playPauseBtn.textContent = '▶';
+        voiceStatus.textContent = `Tiada fail audio ditemui untuk ${activeScene.title} (${selectedLang}) dalam format .mp3 / .mpeg.`;
+        return;
+      }
+
+      const src = audioCandidates[audioCandidateIndex];
+      voiceAudio.src = src;
+      voiceAudio.currentTime = 0;
+      audioSeek.value = 0;
+      currentTimeEl.textContent = '0:00';
+      voiceAudio.load();
+
+      if (autoPlay) {
+        voiceStatus.textContent = `Memainkan narasi ${activeScene.title} (${selectedLang}): ${src}`;
+        try {
+          await voiceAudio.play();
+        } catch {
+          if (voiceAudio.error) {
+            audioCandidateIndex += 1;
+            await tryLoadCandidate({ autoPlay: true });
+          } else {
+            voiceStatus.textContent = `Tekan ▶ untuk memainkan: ${src}`;
+          }
+        }
+      } else {
+        voiceStatus.textContent = `Sedia (${selectedLang}): ${src} — tekan ▶ untuk dengar.`;
+      }
+    };
+
+    const loadCurrentSceneAudio = async ({ autoPlay = false } = {}) => {
+      const wasPlaying = !voiceAudio.paused;
+      voiceAudio.pause();
+      audioCandidates = getAudioCandidates(scenes[currentSceneIndex].num, selectedLang);
+      audioCandidateIndex = 0;
+      await tryLoadCandidate({ autoPlay: autoPlay || wasPlaying });
+    };
+
+    function selectScene(index) {
+      currentSceneIndex = (index + scenes.length) % scenes.length;
+      const activeScene = scenes[currentSceneIndex];
+
+      sceneHeading.textContent = `Legenda Batu Punggul — ${activeScene.title}`;
+      sceneCounter.textContent = `Hal. ${activeScene.num} / ${scenes.length}`;
+
+      loadSceneModel(activeScene);
+      loadCurrentSceneAudio({ autoPlay: false });
+    }
+
+    prevSceneBtn.addEventListener('click', () => selectScene(currentSceneIndex - 1));
+    nextSceneBtn.addEventListener('click', () => selectScene(currentSceneIndex + 1));
+    stepPrevBtn.addEventListener('click', () => selectScene(currentSceneIndex - 1));
+    stepNextBtn.addEventListener('click', () => selectScene(currentSceneIndex + 1));
+
+    resetCamBtn.addEventListener('click', () => {
+      controls.target.set(0, 0, 0);
+      camera.position.copy(defaultCamPos);
+      controls.update();
+    });
+
+    toggleRotateBtn.addEventListener('click', () => {
+      controls.autoRotate = !controls.autoRotate;
+      toggleRotateBtn.style.opacity = controls.autoRotate ? '1' : '0.5';
+    });
+
+    toggleCaptionBtn.addEventListener('click', () => {
+      const hidden = captionCard.style.display === 'none';
+      captionCard.style.display = hidden ? 'block' : 'none';
+    });
+
+    autoAdvanceBtn.addEventListener('click', () => {
+      autoAdvance = !autoAdvance;
+      autoAdvanceBtn.classList.toggle('active', autoAdvance);
+    });
+
+    voiceBtns.forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        selectedLang = btn.dataset.lang || 'BM';
+        voiceBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        await loadCurrentSceneAudio({ autoPlay: true });
+      });
+    });
+
+    playPauseBtn.addEventListener('click', async () => {
+      if (!voiceAudio.getAttribute('src')) {
+        await loadCurrentSceneAudio({ autoPlay: true });
+        return;
+      }
+      if (voiceAudio.paused) {
+        try {
+          await voiceAudio.play();
+        } catch {
+          audioCandidateIndex += 1;
+          await tryLoadCandidate({ autoPlay: true });
+        }
+      } else {
+        voiceAudio.pause();
+      }
+    });
+
+    voiceAudio.addEventListener('error', async () => {
+      if (!audioCandidates.length) return;
+      audioCandidateIndex += 1;
+      if (audioCandidateIndex < audioCandidates.length) {
+        await tryLoadCandidate({ autoPlay: true });
+      } else {
+        const activeScene = scenes[currentSceneIndex];
+        playPauseBtn.textContent = '▶';
+        voiceStatus.textContent = `Fail audio tidak ditemui untuk ${activeScene.title} (${selectedLang}) dalam format .mp3 / .mpeg.`;
+      }
+    });
+
+    voiceAudio.addEventListener('play', () => {
+      playPauseBtn.textContent = '❚❚';
+    });
+
+    voiceAudio.addEventListener('pause', () => {
+      playPauseBtn.textContent = '▶';
+    });
+
+    voiceAudio.addEventListener('loadedmetadata', () => {
+      audioSeek.max = voiceAudio.duration || 10;
+      durationEl.textContent = formatTime(voiceAudio.duration || 10);
+    });
+
+    voiceAudio.addEventListener('timeupdate', () => {
+      if (!voiceAudio.duration) return;
+      audioSeek.value = voiceAudio.currentTime;
+      currentTimeEl.textContent = formatTime(voiceAudio.currentTime);
+    });
+
+    audioSeek.addEventListener('input', () => {
+      if (!voiceAudio.duration) return;
+      voiceAudio.currentTime = Number(audioSeek.value);
+    });
+
+    voiceAudio.addEventListener('ended', () => {
+      playPauseBtn.textContent = '▶';
+      if (autoAdvance) {
+        selectScene(currentSceneIndex + 1);
+      }
+    });
+
+    window.addEventListener('resize', syncStageSize);
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const delta = clock.getDelta();
+      if (mixer) mixer.update(delta);
+      controls.update();
+      renderer.render(scene, camera);
+    });
+
+    selectScene(0);
+  </script>
+</body>
+</html>

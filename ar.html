@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Imbas AR — Legenda Batu Punggul</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Pacifico&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+      }
+    }
+  </script>
+  <style>
+
+    #ar-container,
+    .ar-camera-stage {
+      position: relative;
+    }
+
+    #ar-container canvas {
+      position: relative;
+      z-index: 1;
+      pointer-events: auto !important;
+    }
+
+    .ar-hud-overlay {
+      pointer-events: none !important;
+      z-index: 20;
+    }
+
+    .ar-hud-overlay a,
+    .ar-hud-overlay button,
+    .ar-hud-overlay select {
+      pointer-events: auto !important;
+    }
+    
+    .ar-hud-overlay {
+      pointer-events: none;
+    }
+
+    .ar-hud-overlay a,
+    .ar-hud-overlay button,
+    .ar-hud-overlay select {
+      pointer-events: auto;
+    }
+
+    /* Bar atas: bersih tanpa pemilih halaman di kiri atas */
+    .ar-hud-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .ar-back-circle {
+      background: rgba(18, 18, 22, 0.85) !important;
+      color: #fbbf24 !important;
+      border: 1.5px solid rgba(251, 191, 36, 0.55) !important;
+    }
+
+    .ar-hint-pill {
+      background: rgba(18, 18, 22, 0.85) !important;
+      color: #fef3c7 !important;
+      border: 1px solid rgba(251, 191, 36, 0.4) !important;
+    }
+
+    .ar-top-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ar-start-crimson-btn {
+      background: linear-gradient(135deg, #dc2626, #991b1b) !important;
+      color: #fffbeb !important;
+      border: 1.5px solid #fbbf24 !important;
+      font-weight: 700 !important;
+      box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35) !important;
+    }
+
+    .ar-start-crimson-btn:hover {
+      background: linear-gradient(135deg, #ef4444, #b91c1c) !important;
+    }
+
+    .ar-3d-gold-link {
+      background: linear-gradient(135deg, #f59e0b, #d97706) !important;
+      color: #14110f !important;
+      border: 1.5px solid #fde68a !important;
+      font-weight: 700 !important;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35) !important;
+    }
+
+    .ar-3d-gold-link:hover {
+      background: linear-gradient(135deg, #fbbf24, #f59e0b) !important;
+    }
+
+    /* Bar kawalan halaman 1-12 di bahagian bawah */
+    .ar-bottom-dock {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: min(92vw, 440px);
+      pointer-events: none;
+    }
+
+    .ar-page-switcher-bar {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(15, 15, 18, 0.9) !important;
+      border: 1.5px solid rgba(251, 191, 36, 0.55) !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    .ar-page-step-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid rgba(251, 191, 36, 0.5) !important;
+      background: rgba(220, 38, 38, 0.25) !important;
+      color: #fbbf24 !important;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .ar-scene-pill-select {
+      background: #1c1917 !important;
+      color: #fde68a !important;
+      border: 1px solid #f59e0b !important;
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-weight: 600;
+    }
+
+    .ar-go-scene-btn {
+      background: linear-gradient(135deg, #dc2626, #991b1b) !important;
+      color: #fffbeb !important;
+      border: 1px solid #fbbf24 !important;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .ar-bottom-range-pill {
+      position: static !important;
+      transform: none !important;
+      background: rgba(15, 15, 18, 0.85) !important;
+      color: #fbbf24 !important;
+      border: 1px solid rgba(220, 38, 38, 0.55) !important;
+    }
+
+    /* Butang tepi kanan: tema merah & emas */
+    .ar-right-rail .ar-rail-btn {
+      background: rgba(18, 18, 22, 0.88) !important;
+      color: #fbbf24 !important;
+      border: 1.5px solid rgba(251, 191, 36, 0.5) !important;
+    }
+
+    .ar-right-rail .ar-rail-btn.is-interact-active {
+      background: linear-gradient(135deg, #dc2626, #b91c1c) !important;
+      color: #fffbeb !important;
+      border-color: #fbbf24 !important;
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.55) !important;
+    }
+
+    /* Panel atas dalam halaman */
+    .ar-camera-panel .btn-primary,
+    .topbar-actions .btn-primary {
+      background: linear-gradient(135deg, #dc2626, #991b1b) !important;
+      border-color: #fbbf24 !important;
+      color: #fffbeb !important;
+    }
+  </style>
+</head>
+<body class="web-page ar-scan-page">
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="./index.html" class="brand">
+        <span class="brand-badge">AR</span>
+        <span class="brand-titles">
+          <strong class="brand-fki">UMSKAL FKI</strong>
+          <span class="brand-sub">Batu Punggul AR</span>
+        </span>
+      </a>
+
+      <div class="topbar-actions">
+        <a href="./index.html" class="btn btn-secondary btn-sm">Laman Utama</a>
+        <a href="./viewer.html" class="btn btn-primary btn-sm">View in 3D</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="ar-scan-main">
+    <div class="container ar-scan-grid">
+      <section class="murut-ethnic-card" aria-label="Penanda AR Legenda Batu Punggul">
+        <div class="murut-ethnic-inner">
+          <div class="ar-marker-img-box">
+            <img id="ar-marker-preview" src="./assets/images/scene1.png" alt="Penanda AR Scene 1" />
+          </div>
+          <h1 class="ar-marker-title" id="ar-marker-heading">Scene 1 — Legenda Batu Punggul</h1>
+          <p class="ar-marker-sub" id="ar-marker-caption">Penanda: ./assets/images/scene1.png</p>
+        </div>
+      </section>
+
+      <section class="ar-camera-panel">
+        <div class="ar-panel-top">
+          <span class="ar-live-badge" id="ar-status">Kamera AR sedia untuk diaktifkan</span>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <select id="ar-scene-select" aria-label="Pilih Scene AR" style="padding: 6px 10px; border-radius: 8px;">
+              <option value="1">Scene 1</option>
+              <option value="2">Scene 2</option>
+              <option value="3">Scene 3</option>
+              <option value="4">Scene 4</option>
+              <option value="5">Scene 5</option>
+              <option value="6">Scene 6</option>
+              <option value="7">Scene 7</option>
+              <option value="8">Scene 8</option>
+              <option value="9">Scene 9</option>
+              <option value="10">Scene 10</option>
+              <option value="11">Scene 11</option>
+              <option value="12">Scene 12</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" id="start-ar-btn">Mula Kamera AR</button>
+          </div>
+        </div>
+
+        <div id="ar-container" class="ar-camera-stage">
+          <p class="ar-placeholder-text">
+            Tekan <strong>Mula Kamera AR</strong> dan halakan kamera pada ilustrasi <strong>Legenda Batu Punggul</strong>.
+          </p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="ar-hud-overlay" aria-label="Kawalan Imbas AR">
+    <div class="ar-hud-top">
+      <a href="./index.html" class="ar-back-circle" title="Kembali">&lt;</a>
+      <span class="ar-hint-pill" id="ar-hud-status">• Halakan kamera ke halaman buku</span>
+      <div class="ar-top-controls">
+        <button type="button" class="ar-3d-pill-link ar-start-crimson-btn" id="ar-hud-start-btn">Mula AR</button>
+        <a href="./viewer.html" class="ar-3d-pill-link ar-3d-gold-link">View 3D</a>
+      </div>
+    </div>
+
+    <div class="ar-right-rail">
+      <button type="button" class="ar-rail-btn" id="ar-hud-camera-btn" title="Aktifkan Kamera AR">📷</button>
+      <button type="button" class="ar-rail-btn" id="ar-hud-mute-btn" title="Bisukan / Aktifkan Audio">🔊</button>
+      <button type="button" class="ar-rail-btn" id="ar-scene-interact-btn" title="Interaktif Scene 1">✦</button>
+    </div>
+
+    <div class="ar-bottom-dock">
+      <div class="ar-page-switcher-bar" aria-label="Tukar Halaman 1 hingga 12">
+        <button type="button" class="ar-page-step-btn" id="ar-prev-scene-btn" title="Halaman Sebelumnya">&lt;</button>
+        <select id="ar-hud-scene-select" class="ar-scene-pill-select" aria-label="Pilih Halaman 1 hingga 12">
+          <option value="1">Halaman 1</option>
+          <option value="2">Halaman 2</option>
+          <option value="3">Halaman 3</option>
+          <option value="4">Halaman 4</option>
+          <option value="5">Halaman 5</option>
+          <option value="6">Halaman 6</option>
+          <option value="7">Halaman 7</option>
+          <option value="8">Halaman 8</option>
+          <option value="9">Halaman 9</option>
+          <option value="10">Halaman 10</option>
+          <option value="11">Halaman 11</option>
+          <option value="12">Halaman 12</option>
+        </select>
+        <button type="button" class="ar-page-step-btn" id="ar-next-scene-btn" title="Halaman Seterusnya">&gt;</button>
+        <button type="button" class="ar-go-scene-btn" id="ar-hud-go-btn">Imbas</button>
+      </div>
+      <div class="ar-bottom-range-pill" id="ar-marker-range-label">✦ Halakan ke Halaman 1 – 12</div>
+    </div>
+  </div>
+
+  <script type="module">
+    const startBtn = document.getElementById('start-ar-btn');
+    const sceneSelect = document.getElementById('ar-scene-select');
+    const markerImgEl = document.getElementById('ar-marker-preview');
+    const markerHeadingEl = document.getElementById('ar-marker-heading');
+    const markerCaptionEl = document.getElementById('ar-marker-caption');
+
+    const hudStartBtn = document.getElementById('ar-hud-start-btn');
+    const hudGoBtn = document.getElementById('ar-hud-go-btn');
+    const prevSceneBtn = document.getElementById('ar-prev-scene-btn');
+    const nextSceneBtn = document.getElementById('ar-next-scene-btn');
+    const hudCamBtn = document.getElementById('ar-hud-camera-btn');
+    const hudMuteBtn = document.getElementById('ar-hud-mute-btn');
+    const interactBtn = document.getElementById('ar-scene-interact-btn');
+    const hudSceneSelect = document.getElementById('ar-hud-scene-select');
+    const hudStatusEl = document.getElementById('ar-hud-status');
+    const rangeLabelEl = document.getElementById('ar-marker-range-label');
+    const statusSourceEl = document.getElementById('ar-status');
+
+    const SCENE_INTERACT_LABELS = {
+      2: 'Unggun & Tarian (Scene 2)',
+    };
+
+    const triggerArStart = () => {
+      const sceneNumber = Number(sceneSelect.value);
+      hudStatusEl.textContent = `• Mengaktifkan Scene ${sceneNumber}...`;
+      document.dispatchEvent(
+        new CustomEvent('request-ar-start', {
+          detail: { sceneNumber },
+        })
+      );
+    };
+
+    const syncMarkerPreview = ({ autoStart = false } = {}) => {
+      const num = Number(sceneSelect.value);
+      hudSceneSelect.value = String(num);
+      const imgSrc = `./assets/images/scene${num}.png`;
+      markerImgEl.src = imgSrc;
+      markerImgEl.alt = `Penanda AR Scene ${num}`;
+      markerHeadingEl.textContent = `Scene ${num} — Legenda Batu Punggul`;
+      markerCaptionEl.textContent = `Penanda: ${imgSrc}`;
+
+      if (rangeLabelEl) {
+        rangeLabelEl.textContent = `✦ Halaman ${num} / 12 (Halaman 1 – 12)`;
+      }
+
+      if (interactBtn) {
+        interactBtn.title = SCENE_INTERACT_LABELS[num] || `Interaktif Scene ${num}`;
+        interactBtn.textContent = num === 2 ? '🔥' : '✦';
+        interactBtn.classList.toggle('is-interact-active', num === 2);
+      }
+
+      if (autoStart) {
+        triggerArStart();
+      }
+    };
+
+    sceneSelect.addEventListener('change', () => syncMarkerPreview({ autoStart: false }));
+    hudSceneSelect.addEventListener('change', () => {
+      sceneSelect.value = hudSceneSelect.value;
+      syncMarkerPreview({ autoStart: true });
+    });
+
+    prevSceneBtn?.addEventListener('click', () => {
+      const current = Number(sceneSelect.value);
+      const next = current <= 1 ? 12 : current - 1;
+      sceneSelect.value = String(next);
+      syncMarkerPreview({ autoStart: true });
+    });
+
+    nextSceneBtn?.addEventListener('click', () => {
+      const current = Number(sceneSelect.value);
+      const next = current >= 12 ? 1 : current + 1;
+      sceneSelect.value = String(next);
+      syncMarkerPreview({ autoStart: true });
+    });
+
+    syncMarkerPreview({ autoStart: false });
+
+    startBtn.addEventListener('click', triggerArStart);
+    hudStartBtn.addEventListener('click', triggerArStart);
+    hudGoBtn?.addEventListener('click', triggerArStart);
+    hudCamBtn.addEventListener('click', triggerArStart);
+
+    interactBtn?.addEventListener('click', () => {
+      document.dispatchEvent(new CustomEvent('request-scene-interact'));
+    });
+
+    let isMuted = false;
+    hudMuteBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      document.querySelectorAll('audio').forEach((el) => {
+        el.muted = isMuted;
+      });
+      hudMuteBtn.textContent = isMuted ? '🔇' : '🔊';
+    });
+
+    if (statusSourceEl) {
+      const observer = new MutationObserver(() => {
+        const txt = statusSourceEl.textContent?.trim();
+        if (txt) hudStatusEl.textContent = `• ${txt}`;
+      });
+      observer.observe(statusSourceEl, { childList: true, characterData: true, subtree: true });
+    }
+  </script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
