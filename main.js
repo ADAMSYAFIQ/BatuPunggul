@@ -9,11 +9,9 @@ const sceneSelect = document.getElementById('ar-scene-select');
 
 const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 
-// Adjust rotX (radians) and pos [x, y, z] per scene so models stand upright on the marker
-const SCENE_TRANSFORMS = {
-  6: { rotX: Math.PI / 2, pos: [0, 0, 0.02], scale: 1 },
-  9: { rotX: Math.PI / 2, pos: [0, 0, 0.02], scale: 1 },
-};
+// Adjust if your model is upside-down (-Math.PI / 2) or needs a slight lift/offset above the marker
+const MODEL_ROTATION_X = Math.PI / 2;
+const MODEL_OFFSET = [0, 0, 0.01];
 
 let mindarThree = null;
 let activeSceneModule = null;
@@ -24,25 +22,10 @@ function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
 }
 
-function applyMarkerTransform(targetObj, sceneNumber) {
-  const cfg = SCENE_TRANSFORMS[sceneNumber] || {
-    rotX: Math.PI / 2,
-    pos: [0, 0, 0.02],
-    scale: 1,
-  };
-  targetObj.rotation.x = cfg.rotX;
-  targetObj.position.set(...cfg.pos);
-  if (typeof cfg.scale === 'number') {
-    targetObj.scale.setScalar(cfg.scale);
-  }
-  targetObj.updateMatrixWorld(true);
-}
-
 function clearContainerVisuals({ removeMindarUI = true } = {}) {
   if (container) {
     container.classList.remove('is-running');
-    const leftoverInContainer = container.querySelectorAll('canvas, video');
-    leftoverInContainer.forEach((node) => {
+    container.querySelectorAll('canvas, video').forEach((node) => {
       try {
         node.remove();
       } catch {}
@@ -50,14 +33,13 @@ function clearContainerVisuals({ removeMindarUI = true } = {}) {
   }
 
   if (removeMindarUI) {
-    const leftoverMindarUI = document.querySelectorAll(
-      '.mindar-ui-overlay, .mindar-ui-loading, .mindar-ui-scanning, [class*="mindar-ui"]'
-    );
-    leftoverMindarUI.forEach((node) => {
-      try {
-        node.remove();
-      } catch {}
-    });
+    document
+      .querySelectorAll('.mindar-ui-overlay, .mindar-ui-loading, .mindar-ui-scanning, [class*="mindar-ui"]')
+      .forEach((node) => {
+        try {
+          node.remove();
+        } catch {}
+      });
   }
 }
 
@@ -101,16 +83,20 @@ async function stopCurrentAR() {
   clearContainerVisuals({ removeMindarUI: true });
 }
 
+function createOrientedHolder(childObj) {
+  const holder = new THREE.Group();
+  holder.rotation.x = MODEL_ROTATION_X;
+  holder.position.set(MODEL_OFFSET[0], MODEL_OFFSET[1], MODEL_OFFSET[2]);
+  holder.add(childObj);
+  return holder;
+}
+
 async function startAR(event) {
   if (!container || isStarting) return;
   isStarting = true;
 
-  const sceneNumber = Number(
-    event?.detail?.sceneNumber || sceneSelect?.value || 1
-  );
+  const sceneNumber = Number(event?.detail?.sceneNumber || sceneSelect?.value || 1);
   const targetIndex = Math.max(0, sceneNumber - 1);
-
-  console.log(`[AR Debug] startAR dipanggil untuk Scene ${sceneNumber} (targetIndex: ${targetIndex})`);
 
   try {
     await stopCurrentAR();
@@ -128,15 +114,11 @@ async function startAR(event) {
     scene.add(hemiLight);
 
     const anchor = mindarThree.addAnchor(targetIndex);
-    const markerMount = new THREE.Group();
-    applyMarkerTransform(markerMount, sceneNumber);
-    anchor.group.add(markerMount);
-
     const modelPath = `./assets/models/scene${sceneNumber}.glb`;
 
     let sceneLoaded = false;
     try {
-      const mod = await import(`./assets/coding/scene${sceneNumber}.js?v=${Date.now()}`);
+      const mod = await import(`./coding/scene${sceneNumber}.js?v=${Date.now()}`);
       const setupFn = mod[`setupScene${sceneNumber}`] || mod.setupScene;
 
       if (typeof setupFn === 'function') {
@@ -146,13 +128,12 @@ async function startAR(event) {
           celebrateAudioPath: './assets/audio/celebrate.mp3',
         });
         if (activeSceneModule?.group) {
-          markerMount.add(activeSceneModule.group);
-          markerMount.updateMatrixWorld(true);
+          anchor.group.add(createOrientedHolder(activeSceneModule.group));
           sceneLoaded = true;
         }
       }
     } catch (modErr) {
-      console.warn(`./assets/coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
+      console.warn(`Modul ./coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
     }
 
     if (!sceneLoaded) {
@@ -162,9 +143,7 @@ async function startAR(event) {
         modelPath,
         (gltf) => {
           gltf.scene.scale.set(1.8, 1.8, 1.8);
-          gltf.scene.position.set(0, 0, 0.1);
-          markerMount.add(gltf.scene);
-          markerMount.updateMatrixWorld(true);
+          anchor.group.add(createOrientedHolder(gltf.scene));
         },
         undefined,
         (err) => {
@@ -177,6 +156,9 @@ async function startAR(event) {
     let downY = 0;
 
     const onPointerDown = (e) => {
+      if (e.target && e.target.closest('button, a, select, input, .ar-page-switcher-bar, .ar-right-rail, .topbar')) {
+        return;
+      }
       downX = e.clientX;
       downY = e.clientY;
     };
@@ -185,26 +167,20 @@ async function startAR(event) {
       if (e.target && e.target.closest('button, a, select, input, .ar-page-switcher-bar, .ar-right-rail, .topbar')) {
         return;
       }
-
-      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (moved > 12) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
 
       const targetCanvas = mindarThree?.renderer?.domElement || container?.querySelector('canvas');
       if (activeSceneModule && typeof activeSceneModule.handleTap === 'function' && targetCanvas) {
-        markerMount.updateMatrixWorld(true);
         const hit = activeSceneModule.handleTap(e.clientX, e.clientY, camera, targetCanvas);
         console.log('[AR Tap]', hit);
       }
     };
 
-    renderer.domElement.style.pointerEvents = 'auto';
-    renderer.domElement.style.touchAction = 'none';
-    document.addEventListener('pointerdown', onPointerDown, { passive: true });
-    document.addEventListener('pointerup', onPointerUp, { passive: true });
-
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
     cleanupPointerListener = () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
     };
 
     anchor.onTargetFound = () => {
@@ -215,10 +191,7 @@ async function startAR(event) {
       setStatus(`Halakan kamera ke penanda Scene ${sceneNumber}...`);
     };
 
-    console.log('[AR Debug] Memulakan mindarThree.start()...');
     await mindarThree.start();
-    console.log('[AR Debug] mindarThree.start() berjaya!');
-
     container.classList.add('is-running');
     setStatus(`Kamera AR aktif (Scene ${sceneNumber}) — halakan ke penanda`);
 
@@ -240,6 +213,5 @@ async function startAR(event) {
 }
 
 document.addEventListener('request-ar-start', (e) => {
-  console.log('[AR Debug] Event request-ar-start diterima:', e?.detail);
   startAR(e);
 });
