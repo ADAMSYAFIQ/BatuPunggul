@@ -3,6 +3,17 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 
+// Works on every browser (ctx.roundRect is missing on older iPhones)
+function roundedRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 function createSmokeTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -57,7 +68,29 @@ function createAshBedTexture() {
   return texture;
 }
 
-function createCalloutSprite(
+// White ring used for the "tap here" hint and the tap ripple (same as Scenes 1 and 2)
+function createRingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// The shout bubble. The text can be changed later, so it follows the selected language.
+function createCallout(
   text = 'HELP!',
   bgColor = 'rgba(127, 29, 29, 0.94)',
   borderColor = '#f87171'
@@ -72,24 +105,32 @@ function createCalloutSprite(
   const w = canvas.width - pad * 2;
   const h = canvas.height - pad * 2;
 
-  ctx.fillStyle = bgColor;
-  ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 6;
-
-  ctx.beginPath();
-  ctx.roundRect(pad, pad, w, h, r);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#fef2f2';
-  ctx.font = 'bold 50px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
-
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
+
+  function draw(newText) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = bgColor;
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 6;
+    roundedRectPath(ctx, pad, pad, w, h, r);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fef2f2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    // Shrink the text until it fits inside the bubble
+    let size = 50;
+    ctx.font = `bold ${size}px sans-serif`;
+    while (ctx.measureText && ctx.measureText(newText).width > w - 36 && size > 24) {
+      size -= 2;
+      ctx.font = `bold ${size}px sans-serif`;
+    }
+    ctx.fillText(newText, canvas.width / 2, canvas.height / 2 + 2);
+    texture.needsUpdate = true;
+  }
+  draw(text);
 
   const material = new THREE.SpriteMaterial({
     map: texture,
@@ -100,8 +141,19 @@ function createCalloutSprite(
   const sprite = new THREE.Sprite(material);
   sprite.scale.set(0.46, 0.16, 1);
   sprite.visible = false;
-  return sprite;
+  return { sprite, draw };
 }
+
+// Wording of the shout bubble and the "tap here" message. Murut is left for you to add
+// (until then BM is shown): setupScene3({ calloutText: { murut: '...' }, hintText: { murut: '...' } })
+const DEFAULT_CALLOUT_TEXT = {
+  eng: 'Embers! Help!',
+  bm: 'Bara! Tolong!'
+};
+const DEFAULT_HINT_TEXT = {
+  eng: 'Tap the villagers to shout for fire!',
+  bm: 'Ketuk penduduk kampung untuk minta bara!'
+};
 
 export function setupScene3(options = {}) {
   const {
@@ -125,10 +177,26 @@ export function setupScene3(options = {}) {
       [-0.24, 0, 0.16],
       [0.28, 0, -0.16]
     ],
+    tapAnywhereToShout = false, // false: only tapping a villager makes them shout (true = any mesh, like before)
+    // The shout travels across the river: a soft echo that fades away
+    riverEcho = true,
+    echoDelay = 0.55, // seconds between echoes
+    echoLevel = 0.35, // how loud the echo is
+    // "Tap the villagers" hint: a pulsing ring over each villager and a message at the bottom
+    showHint = true,
+    hintColor = 0xffc857, // warm amber
+    hintSize = 0.1,
+    hintHeight = 0.07, // height above the top of each villager
+    hintReappearAfter = 0, // seconds without a shout before the hint comes back (0 = never)
+    showHintMessage = true,
+    hintText = {}, // your own wording per language: { murut: '...', bm: '...', eng: '...' }
+    calloutText = {}, // your own wording of the shout bubble per language
     initialLang = 'murut',
     onAudioStateChange = null,
     onFireYellTriggered = null
   } = options;
+
+  let disposed = false;
 
   const group = new THREE.Group();
   const sceneHolder = new THREE.Group();
@@ -158,6 +226,7 @@ export function setupScene3(options = {}) {
   let yellDuration = 1.2;
   let talkTimer = 0;
   const talkDuration = 1.8;
+  let nowTime = 0; // elapsed time, updated every frame
 
   // Aftermath effect group: charred ash pit + rising smoke wisps + floating cooled ash
   const aftermathGroup = new THREE.Group();
@@ -263,11 +332,159 @@ export function setupScene3(options = {}) {
   group.add(alarmLight);
 
   const calloutBaseY = villagerPos[1] + 0.32;
-  const yellSprite = createCalloutSprite('HELP!');
+  const calloutMessages = { ...DEFAULT_CALLOUT_TEXT, ...calloutText };
+  const callout = createCallout(calloutMessages.bm || calloutMessages.eng || 'HELP!');
+  const yellSprite = callout.sprite;
   yellSprite.position.set(villagerPos[0], calloutBaseY, villagerPos[2]);
   group.add(yellSprite);
 
-  // Audio setup: Night wind ambient loop + Villager shout SFX
+  /* ---------- "Tap the villagers" hint: rings over each villager and a message ---------- */
+
+  const ringTex = createRingTexture();
+  const hintRings = []; // { sprite, mat, ripple, rippleMat, rippleT, x, y, z, phase }
+  let hintVisible = showHint;
+  let lastShoutAt = 0;
+
+  function clearHintRings() {
+    hintRings.forEach((h) => {
+      group.remove(h.sprite);
+      group.remove(h.ripple);
+      h.mat.dispose();
+      h.rippleMat.dispose();
+    });
+    hintRings.length = 0;
+  }
+
+  // One ring above the head of every villager (not Aki), built after the model and the clones exist
+  function buildHintRings() {
+    clearHintRings();
+    group.updateMatrixWorld(true);
+    villagerRoots.forEach((v, idx) => {
+      const box = new THREE.Box3().setFromObject(v.obj);
+      if (box.isEmpty()) return;
+      const a = group.worldToLocal(box.min.clone());
+      const b = group.worldToLocal(box.max.clone());
+      const color = new THREE.Color(hintColor);
+
+      const mat = new THREE.SpriteMaterial({
+        map: ringTex,
+        color,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.renderOrder = 10;
+      sprite.visible = hintVisible;
+      group.add(sprite);
+
+      const rippleMat = new THREE.SpriteMaterial({
+        map: ringTex,
+        color,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false
+      });
+      const ripple = new THREE.Sprite(rippleMat);
+      ripple.renderOrder = 11;
+      ripple.visible = false;
+      group.add(ripple);
+
+      hintRings.push({
+        sprite,
+        mat,
+        ripple,
+        rippleMat,
+        rippleT: -1,
+        x: (a.x + b.x) / 2,
+        y: Math.max(a.y, b.y) + hintHeight,
+        z: (a.z + b.z) / 2,
+        phase: idx * 0.9
+      });
+    });
+  }
+
+  // Called when the villagers shout: hides the hint and ripples out from every ring
+  function markInteracted() {
+    hintVisible = false;
+    lastShoutAt = nowTime;
+    if (showHint) {
+      hintRings.forEach((h) => {
+        h.rippleT = 0;
+        h.ripple.visible = true;
+      });
+    }
+  }
+
+  const hintMessages = { ...DEFAULT_HINT_TEXT, ...hintText };
+  let hintBox = null;
+  let hintBoxShown = false;
+  let hintBoxLang = '';
+
+  function ensureHintBox() {
+    if (!showHintMessage || typeof document === 'undefined') return null;
+    if (hintBox) return hintBox;
+    hintBox = document.createElement('div');
+    Object.assign(hintBox.style, {
+      position: 'fixed',
+      left: '50%',
+      bottom: '18px',
+      transform: 'translateX(-50%)',
+      maxWidth: 'min(92vw, 420px)',
+      background: 'rgba(15, 23, 42, 0.94)',
+      color: '#ffffff',
+      padding: '10px 18px',
+      borderRadius: '999px',
+      border: '2px solid #ffc857',
+      fontFamily: 'sans-serif',
+      fontSize: '15px',
+      fontWeight: 'bold',
+      lineHeight: '1.3',
+      textAlign: 'center',
+      zIndex: '30',
+      display: 'none',
+      opacity: '0',
+      transition: 'opacity 0.3s',
+      pointerEvents: 'none',
+      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
+    });
+    document.body.appendChild(hintBox);
+    return hintBox;
+  }
+
+  // Shows or hides the message to match the rings, and keeps its language up to date
+  function renderHint() {
+    const box = ensureHintBox();
+    if (!box) return;
+    const lang = typeof currentLang === 'string' ? currentLang : initialLang;
+    if (hintVisible !== hintBoxShown || lang !== hintBoxLang) {
+      hintBoxShown = hintVisible;
+      hintBoxLang = lang;
+      box.textContent = hintMessages[lang] || hintMessages.bm || hintMessages.eng || '';
+      if (hintVisible) {
+        box.style.display = 'block';
+        setTimeout(() => {
+          if (hintBox && hintBoxShown) hintBox.style.opacity = '1';
+        }, 20); // next frame, so the fade-in plays
+      } else {
+        box.style.opacity = '0';
+        setTimeout(() => {
+          if (hintBox && !hintBoxShown) hintBox.style.display = 'none';
+        }, 320);
+      }
+    }
+  }
+
+  function setHintVisible(visible = true) {
+    hintVisible = !!visible;
+    hintRings.forEach((h) => {
+      h.sprite.visible = hintVisible;
+    });
+    renderHint();
+  }
+
+  /* ---------- Audio: night wind, villager shout (with a river echo) ---------- */
+
   const nightWindAudio = nightWindAudioPath
     ? new Audio(encodeURI(nightWindAudioPath))
     : null;
@@ -284,6 +501,7 @@ export function setupScene3(options = {}) {
     villagerShoutAudio.volume = villagerShoutVolume;
     villagerShoutAudio.preload = 'auto';
     villagerShoutAudio.addEventListener('error', () => {
+      if (disposed) return;
       console.warn('Could not load villager shout audio:', villagerShoutAudio.src);
     });
   }
@@ -291,6 +509,50 @@ export function setupScene3(options = {}) {
   function startNightWind() {
     if (nightWindAudio && nightWindAudio.paused) {
       nightWindAudio.play().catch(() => {});
+    }
+  }
+
+  // Sends the shout through a soft echo, like a voice carried over the river.
+  // Needs a tap to start; if anything fails the shout simply plays without the echo.
+  let audioCtx = null;
+  let echoReady = false;
+  let echoFailed = false;
+
+  function setupEcho() {
+    if (!riverEcho || echoReady || echoFailed || !villagerShoutAudio || disposed) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) {
+        echoFailed = true;
+        return;
+      }
+      audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const src = audioCtx.createMediaElementSource(villagerShoutAudio);
+      const dry = audioCtx.createGain();
+      dry.gain.value = 1;
+      const delay = audioCtx.createDelay(1.5);
+      delay.delayTime.value = echoDelay;
+      const feedback = audioCtx.createGain();
+      feedback.gain.value = 0.38;
+      const tone = audioCtx.createBiquadFilter();
+      tone.type = 'lowpass';
+      tone.frequency.value = 2200; // distance takes the sharpness out of a voice
+      const wet = audioCtx.createGain();
+      wet.gain.value = echoLevel;
+
+      src.connect(dry);
+      dry.connect(audioCtx.destination);
+      src.connect(delay);
+      delay.connect(tone);
+      tone.connect(wet);
+      wet.connect(audioCtx.destination);
+      tone.connect(feedback);
+      feedback.connect(delay);
+      echoReady = true;
+    } catch (err) {
+      echoFailed = true;
+      console.warn('River echo not available:', err);
     }
   }
 
@@ -351,7 +613,10 @@ export function setupScene3(options = {}) {
         return;
       }
 
-      villagerTargets.push(obj);
+      // Only the villagers themselves react to a tap (the ground and houses do not)
+      if (obj.isSkinnedMesh || tapAnywhereToShout) {
+        villagerTargets.push(obj);
+      }
 
       if (obj.isSkinnedMesh) {
         const charRoot = getCharacterRoot(obj, root);
@@ -541,7 +806,7 @@ export function setupScene3(options = {}) {
 
       clonedChar.traverse((child) => {
         child.visible = true;
-        if (child.isMesh || child.isSkinnedMesh) {
+        if (child.isSkinnedMesh || (tapAnywhereToShout && child.isMesh)) {
           villagerTargets.push(child);
         }
       });
@@ -566,6 +831,12 @@ export function setupScene3(options = {}) {
   loader.load(
     modelPath,
     (gltf) => {
+      if (disposed) {
+        gltf.scene.traverse((o) => {
+          if (o.geometry) o.geometry.dispose();
+        });
+        return;
+      }
       sceneHolder.add(gltf.scene);
       sceneHolder.updateMatrixWorld(true);
 
@@ -592,6 +863,7 @@ export function setupScene3(options = {}) {
       }
 
       spawnExtraVillagers();
+      buildHintRings();
 
       isYelling = false;
       isAkiTalking = false;
@@ -617,7 +889,9 @@ export function setupScene3(options = {}) {
   }
 
   function triggerVillagerShout() {
+    if (disposed) return;
     startNightWind();
+    markInteracted();
     yellTimer = 0;
     yellSprite.visible = true;
     alarmLight.color.setHex(0xff5533);
@@ -632,6 +906,7 @@ export function setupScene3(options = {}) {
     }
 
     if (villagerShoutAudio) {
+      setupEcho(); // the shout travels over the river
       villagerShoutAudio.currentTime = 0;
       villagerShoutAudio.play().catch((err) => {
         console.warn('Villager shout audio blocked until user interaction:', err);
@@ -702,6 +977,12 @@ export function setupScene3(options = {}) {
   const narrationAudio = new Audio(audioFiles[currentLang]);
   narrationAudio.preload = 'auto';
 
+  // The shout bubble follows the selected language
+  function applyCalloutText() {
+    callout.draw(calloutMessages[currentLang] || calloutMessages.bm || calloutMessages.eng || 'HELP!');
+  }
+  applyCalloutText();
+
   function notifyAudioState(state) {
     if (typeof onAudioStateChange === 'function') {
       onAudioStateChange({ lang: currentLang, state });
@@ -712,6 +993,7 @@ export function setupScene3(options = {}) {
   narrationAudio.addEventListener('pause', () => notifyAudioState('paused'));
   narrationAudio.addEventListener('ended', () => notifyAudioState('ended'));
   narrationAudio.addEventListener('error', () => {
+    if (disposed) return;
     console.warn('Could not load narration audio:', narrationAudio.src);
     notifyAudioState('error');
   });
@@ -720,6 +1002,8 @@ export function setupScene3(options = {}) {
     if (!audioFiles[lang]) return;
     const wasPlaying = !narrationAudio.paused;
     currentLang = lang;
+    applyCalloutText();
+    renderHint(); // the hint message follows the selected language
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -753,6 +1037,7 @@ export function setupScene3(options = {}) {
 
   function stopAllAudio() {
     stopNarration();
+    setHintVisible(false);
     if (nightWindAudio) {
       nightWindAudio.pause();
       nightWindAudio.currentTime = 0;
@@ -765,8 +1050,10 @@ export function setupScene3(options = {}) {
 
   let prevElapsed = 0;
   function update(elapsedTime) {
-    const delta = Math.min(elapsedTime - prevElapsed, 0.05);
+    if (disposed) return;
+    const delta = Math.min(Math.max(elapsedTime - prevElapsed, 0), 0.05);
     prevElapsed = elapsedTime;
+    nowTime = elapsedTime;
 
     if (mixers.length > 0) {
       mixers.forEach((m) => m.update(delta));
@@ -837,8 +1124,9 @@ export function setupScene3(options = {}) {
       yellSprite.scale.set(0.46 * popScale, 0.16 * popScale, 1);
       yellSprite.position.y = calloutBaseY + Math.sin(elapsedTime * 14) * 0.015;
 
+      // A steady, calm throb (about 2 to 3 times a second), never a fast flicker
       alarmLight.intensity =
-        2.0 + Math.abs(Math.sin(elapsedTime * 16)) * 3.5 * (1 - progress * 0.5);
+        2.0 + Math.abs(Math.sin(elapsedTime * 7.5)) * 3.5 * (1 - progress * 0.5);
 
       if (yellTimer >= yellDuration) {
         isYelling = false;
@@ -853,6 +1141,75 @@ export function setupScene3(options = {}) {
         }
       }
     }
+
+    // "Tap the villagers" hint: rings pulse over every villager until the first shout
+    if (
+      hintReappearAfter > 0 &&
+      !hintVisible &&
+      !isYelling &&
+      lastShoutAt > 0 &&
+      elapsedTime - lastShoutAt > hintReappearAfter
+    ) {
+      hintVisible = true;
+    }
+    renderHint();
+    hintRings.forEach((h) => {
+      h.sprite.visible = hintVisible;
+      if (hintVisible) {
+        const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3 + h.phase);
+        const s = hintSize * (0.85 + 0.25 * pulse);
+        h.sprite.scale.set(s, s, 1);
+        h.sprite.position.set(h.x, h.y, h.z);
+        h.mat.opacity = 0.5 + 0.4 * pulse;
+      }
+      // Ripple that spreads out from each ring when the villagers shout
+      if (h.rippleT >= 0) {
+        h.rippleT += delta;
+        const p = Math.min(1, h.rippleT / 0.6);
+        const s = hintSize * (0.8 + 1.8 * p);
+        h.ripple.scale.set(s, s, 1);
+        h.ripple.position.set(h.x, h.y, h.z);
+        h.rippleMat.opacity = (1 - p) * 0.8;
+        if (p >= 1) {
+          h.rippleT = -1;
+          h.ripple.visible = false;
+        }
+      }
+    });
+  }
+
+  // Call when leaving this scene: removes the message from the page and frees what the scene used
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+
+    if (hintBox) {
+      hintBox.remove();
+      hintBox = null;
+    }
+    hintBoxShown = false;
+
+    narrationAudio.pause();
+    narrationAudio.removeAttribute('src');
+    narrationAudio.load();
+    if (nightWindAudio) nightWindAudio.pause();
+    if (villagerShoutAudio) villagerShoutAudio.pause();
+    if (audioCtx && audioCtx.close) audioCtx.close().catch(() => {});
+    audioCtx = null;
+
+    mixers.forEach((m) => m.stopAllAction());
+    group.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      mats.forEach((m) => {
+        Object.keys(m).forEach((key) => {
+          const v = m[key];
+          if (v && v.isTexture) v.dispose();
+        });
+        m.dispose();
+      });
+    });
+    group.removeFromParent();
   }
 
   return {
@@ -863,7 +1220,9 @@ export function setupScene3(options = {}) {
     triggerVillagerShout,
     triggerAkiTalk,
     handleTap,
+    setHintVisible,
     stopAllAudio,
+    dispose,
     audioController: {
       setLanguage,
       playNarration,
