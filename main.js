@@ -9,9 +9,17 @@ const sceneSelect = document.getElementById('ar-scene-select');
 
 const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 
-// Adjust if your model is upside-down (-Math.PI / 2) or needs a slight lift/offset above the marker
-const MODEL_ROTATION_X = Math.PI / 2;
-const MODEL_OFFSET = [0, 0, 0.01];
+// Update to './coding/scene' if your scene files are in /coding/ instead of /assets/coding/
+const SCENE_MODULE_BASE = './assets/coding/scene';
+
+// Per-scene AR alignment (edit rotationX, position, or scale per scene as needed)
+const SCENE_TRANSFORMS = {
+  default: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 },
+  1: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 },
+  2: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 },
+  6: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 },
+  9: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 }
+};
 
 let mindarThree = null;
 let activeSceneModule = null;
@@ -20,6 +28,13 @@ let cleanupPointerListener = null;
 
 function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
+}
+
+function getSceneTransform(sceneNumber) {
+  return {
+    ...SCENE_TRANSFORMS.default,
+    ...(SCENE_TRANSFORMS[sceneNumber] || {})
+  };
 }
 
 function clearContainerVisuals({ removeMindarUI = true } = {}) {
@@ -83,10 +98,11 @@ async function stopCurrentAR() {
   clearContainerVisuals({ removeMindarUI: true });
 }
 
-function createOrientedHolder(childObj) {
+function createSceneHolder(childObj, transform) {
   const holder = new THREE.Group();
-  holder.rotation.x = MODEL_ROTATION_X;
-  holder.position.set(MODEL_OFFSET[0], MODEL_OFFSET[1], MODEL_OFFSET[2]);
+  holder.rotation.x = transform.rotationX;
+  holder.position.set(...transform.position);
+  holder.scale.setScalar(transform.scale);
   holder.add(childObj);
   return holder;
 }
@@ -97,6 +113,7 @@ async function startAR(event) {
 
   const sceneNumber = Number(event?.detail?.sceneNumber || sceneSelect?.value || 1);
   const targetIndex = Math.max(0, sceneNumber - 1);
+  const transform = getSceneTransform(sceneNumber);
 
   try {
     await stopCurrentAR();
@@ -118,7 +135,7 @@ async function startAR(event) {
 
     let sceneLoaded = false;
     try {
-      const mod = await import(`./assets/coding/scene${sceneNumber}.js?v=${Date.now()}`);
+      const mod = await import(`${SCENE_MODULE_BASE}${sceneNumber}.js?v=${Date.now()}`);
       const setupFn = mod[`setupScene${sceneNumber}`] || mod.setupScene;
 
       if (typeof setupFn === 'function') {
@@ -128,12 +145,12 @@ async function startAR(event) {
           celebrateAudioPath: './assets/audio/celebrate.mp3',
         });
         if (activeSceneModule?.group) {
-          anchor.group.add(createOrientedHolder(activeSceneModule.group));
+          anchor.group.add(createSceneHolder(activeSceneModule.group, transform));
           sceneLoaded = true;
         }
       }
     } catch (modErr) {
-      console.warn(`Modul ./coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
+      console.warn(`Modul ${SCENE_MODULE_BASE}${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
     }
 
     if (!sceneLoaded) {
@@ -142,8 +159,8 @@ async function startAR(event) {
       loader.load(
         modelPath,
         (gltf) => {
-          gltf.scene.scale.set(1.8, 1.8, 1.8);
-          anchor.group.add(createOrientedHolder(gltf.scene));
+          gltf.scene.scale.setScalar(1.8);
+          anchor.group.add(createSceneHolder(gltf.scene, transform));
         },
         undefined,
         (err) => {
