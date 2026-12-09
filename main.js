@@ -1,25 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MindARThree } from 'mindar-image-three';
 
 const container = document.getElementById('ar-container');
 const statusEl = document.getElementById('ar-status');
 const sceneSelect = document.getElementById('ar-scene-select');
 
+// Tukar nama fail ini jika fail .mind gabungan Isya bernama lain (contohnya './assets/targets/targets.mind')
 const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
-
-// Update to './coding/scene' if your scene files are in /coding/ instead of /assets/coding/
-const SCENE_MODULE_BASE = './assets/coding/scene';
-
-// Per-scene AR alignment (edit rotationX, position, or scale per scene as needed)
-const SCENE_TRANSFORMS = {
-  default: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 },
-  1: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 },
-  2: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 },
-  6: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 },
-  9: { rotationX: Math.PI / 2, position: [0, 0, 0.01], scale: 1 }
-};
 
 let mindarThree = null;
 let activeSceneModule = null;
@@ -30,31 +18,27 @@ function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
 }
 
-function getSceneTransform(sceneNumber) {
-  return {
-    ...SCENE_TRANSFORMS.default,
-    ...(SCENE_TRANSFORMS[sceneNumber] || {})
-  };
-}
-
 function clearContainerVisuals({ removeMindarUI = true } = {}) {
   if (container) {
     container.classList.remove('is-running');
-    container.querySelectorAll('canvas, video').forEach((node) => {
+    const leftoverInContainer = container.querySelectorAll('canvas, video');
+    leftoverInContainer.forEach((node) => {
       try {
         node.remove();
       } catch {}
     });
   }
 
+  // Hanya buang elemen UI MindAR apabila benar-benar menghentikan atau gagal memulakan AR
   if (removeMindarUI) {
-    document
-      .querySelectorAll('.mindar-ui-overlay, .mindar-ui-loading, .mindar-ui-scanning, [class*="mindar-ui"]')
-      .forEach((node) => {
-        try {
-          node.remove();
-        } catch {}
-      });
+    const leftoverMindarUI = document.querySelectorAll(
+      '.mindar-ui-overlay, .mindar-ui-loading, .mindar-ui-scanning, [class*="mindar-ui"]'
+    );
+    leftoverMindarUI.forEach((node) => {
+      try {
+        node.remove();
+      } catch {}
+    });
   }
 }
 
@@ -98,22 +82,17 @@ async function stopCurrentAR() {
   clearContainerVisuals({ removeMindarUI: true });
 }
 
-function createSceneHolder(childObj, transform) {
-  const holder = new THREE.Group();
-  holder.rotation.x = transform.rotationX;
-  holder.position.set(...transform.position);
-  holder.scale.setScalar(transform.scale);
-  holder.add(childObj);
-  return holder;
-}
-
 async function startAR(event) {
   if (!container || isStarting) return;
   isStarting = true;
 
-  const sceneNumber = Number(event?.detail?.sceneNumber || sceneSelect?.value || 1);
+  const sceneNumber = Number(
+    event?.detail?.sceneNumber || sceneSelect?.value || 1
+  );
+  // Dalam satu fail .mind gabungan: Scene 1 = index 0, Scene 2 = index 1, dst.
   const targetIndex = Math.max(0, sceneNumber - 1);
-  const transform = getSceneTransform(sceneNumber);
+
+  console.log(`[AR Debug] startAR dipanggil untuk Scene ${sceneNumber} (targetIndex: ${targetIndex})`);
 
   try {
     await stopCurrentAR();
@@ -135,7 +114,7 @@ async function startAR(event) {
 
     let sceneLoaded = false;
     try {
-      const mod = await import(`${SCENE_MODULE_BASE}${sceneNumber}.js?v=${Date.now()}`);
+      const mod = await import(`./coding/scene${sceneNumber}.js?v=${Date.now()}`);
       const setupFn = mod[`setupScene${sceneNumber}`] || mod.setupScene;
 
       if (typeof setupFn === 'function') {
@@ -145,22 +124,22 @@ async function startAR(event) {
           celebrateAudioPath: './assets/audio/celebrate.mp3',
         });
         if (activeSceneModule?.group) {
-          anchor.group.add(createSceneHolder(activeSceneModule.group, transform));
+          anchor.group.add(activeSceneModule.group);
           sceneLoaded = true;
         }
       }
     } catch (modErr) {
-      console.warn(`Modul ${SCENE_MODULE_BASE}${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
+      console.warn(`Modul ./coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
     }
 
     if (!sceneLoaded) {
       const loader = new GLTFLoader();
-      loader.setMeshoptDecoder(MeshoptDecoder);
       loader.load(
         modelPath,
         (gltf) => {
-          gltf.scene.scale.setScalar(1.8);
-          anchor.group.add(createSceneHolder(gltf.scene, transform));
+          gltf.scene.scale.set(1.8, 1.8, 1.8);
+          gltf.scene.position.set(0, 0, 0.1);
+          anchor.group.add(gltf.scene);
         },
         undefined,
         (err) => {
@@ -169,22 +148,11 @@ async function startAR(event) {
       );
     }
 
-    let downX = 0;
-    let downY = 0;
-
     const onPointerDown = (e) => {
+      // Abaikan klik yang bermula pada butang, link, atau dropdown UI
       if (e.target && e.target.closest('button, a, select, input, .ar-page-switcher-bar, .ar-right-rail, .topbar')) {
         return;
       }
-      downX = e.clientX;
-      downY = e.clientY;
-    };
-
-    const onPointerUp = (e) => {
-      if (e.target && e.target.closest('button, a, select, input, .ar-page-switcher-bar, .ar-right-rail, .topbar')) {
-        return;
-      }
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
 
       const targetCanvas = mindarThree?.renderer?.domElement || container?.querySelector('canvas');
       if (activeSceneModule && typeof activeSceneModule.handleTap === 'function' && targetCanvas) {
@@ -193,11 +161,11 @@ async function startAR(event) {
       }
     };
 
+    document.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
     cleanupPointerListener = () => {
+      document.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
     };
 
     anchor.onTargetFound = () => {
@@ -208,7 +176,10 @@ async function startAR(event) {
       setStatus(`Halakan kamera ke penanda Scene ${sceneNumber}...`);
     };
 
+    console.log('[AR Debug] Memulakan mindarThree.start()...');
     await mindarThree.start();
+    console.log('[AR Debug] mindarThree.start() berjaya!');
+
     container.classList.add('is-running');
     setStatus(`Kamera AR aktif (Scene ${sceneNumber}) — halakan ke penanda`);
 
@@ -230,5 +201,6 @@ async function startAR(event) {
 }
 
 document.addEventListener('request-ar-start', (e) => {
+  console.log('[AR Debug] Event request-ar-start diterima:', e?.detail);
   startAR(e);
 });
