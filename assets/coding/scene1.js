@@ -650,6 +650,7 @@ export function setupScene1(options = {}) {
     const rects = parts.obstacles.map((o) => o.local);
     const topY = gl.maxY + 1;
     const localDown = new THREE.Vector3(0, -1, 0).transformDirection(group.matrixWorld).normalize();
+    const riverHalfWidth = Math.max(0.12, w * 0.14);
 
     function groundHit(x, z) {
       rayOrigin.set(x, topY, z);
@@ -658,11 +659,14 @@ export function setupScene1(options = {}) {
       return groundRay.intersectObject(ground, true)[0];
     }
 
-    function spotHeight(x, z) {
-      // Skip river corridor on the ground plane
-      if (isInRiverCorridor(x, z)) return null;
+    function isOnRiver(x, z, hit) {
+      // Keep clear of the central winding river channel on the ground plane
+      if (Math.abs(x) < riverHalfWidth) return true;
+      if (hit && isWaterHit(hit)) return true;
+      return false;
+    }
 
-      // Keep clear of longhouse / obstacle footprints
+    function spotHeight(x, z) {
       for (const r of rects) {
         if (
           x >= r.minX - treeClearance &&
@@ -674,21 +678,23 @@ export function setupScene1(options = {}) {
         }
       }
 
-      // Also keep clear of house center points
       for (const key of ['punggul', 'tinagas']) {
         const [hx, , hz] = housePos[key];
-        if (Math.hypot(x - hx, z - hz) < treeClearance + 0.12) return null;
+        if (Math.hypot(x - hx, z - hz) < treeClearance + 0.14) return null;
       }
 
       const centre = groundHit(x, z);
-      if (!centre || isWaterHit(centre)) return null;
+      if (!centre || isOnRiver(x, z, centre)) return null;
 
       const radius = 0.05 * treeScale;
       for (let k = 0; k < 8; k++) {
         const a = (k * Math.PI) / 4;
-        const hit = groundHit(x + Math.cos(a) * radius, z + Math.sin(a) * radius);
-        if (!hit || isWaterHit(hit)) return null;
+        const nx = x + Math.cos(a) * radius;
+        const nz = z + Math.sin(a) * radius;
+        const hit = groundHit(nx, nz);
+        if (!hit || isOnRiver(nx, nz, hit)) return null;
       }
+
       return group.worldToLocal(centre.point.clone()).y;
     }
 
@@ -708,19 +714,33 @@ export function setupScene1(options = {}) {
       const z0 = gl.minZ + inset;
       const z1 = gl.maxZ - inset;
 
-      // Scatter naturally across the diorama area while avoiding river & longhouses
-      const maxAttempts = Math.max(200, treeCount * 35);
+      // Build organic clusters on left & right banks instead of straight edge lines
+      const clusterCount = 5;
+      const anchors = [];
+      for (let c = 0; c < clusterCount; c++) {
+        const side = c % 2 === 0 ? -1 : 1;
+        const ax = side < 0
+          ? x0 + rand() * Math.max(0.05, -riverHalfWidth - x0)
+          : riverHalfWidth + rand() * Math.max(0.05, x1 - riverHalfWidth);
+        const az = z0 + rand() * (z1 - z0);
+        anchors.push([ax, az]);
+      }
+
+      const maxAttempts = Math.max(250, treeCount * 40);
       for (let attempt = 0; attempt < maxAttempts && spots.length < treeCount; attempt++) {
-        const x = x0 + rand() * (x1 - x0) + (rand() - 0.5) * 0.05;
-        const z = z0 + rand() * (z1 - z0) + (rand() - 0.5) * 0.05;
+        const [ax, az] = anchors[attempt % anchors.length];
+        const angle = rand() * Math.PI * 2;
+        const dist = 0.03 + rand() * 0.22;
+        const x = ax + Math.cos(angle) * dist;
+        const z = az + Math.sin(angle) * dist;
 
         if (x < x0 || x > x1 || z < z0 || z > z1) continue;
-        if (spots.some((sp) => Math.hypot(x - sp.x, z - sp.z) < minTreeSpacing)) continue;
+        if (spots.some((sp) => Math.hypot(x - sp.x, z - sp.z) < 0.09)) continue;
 
         const y = spotHeight(x, z);
         if (y === null) continue;
 
-        const s = 0.78 + rand() * 0.45;
+        const s = 0.75 + rand() * 0.5;
         spots.push({ x, z, s, y });
       }
     }
