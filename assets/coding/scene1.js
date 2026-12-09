@@ -251,9 +251,11 @@ export function setupScene1(options = {}) {
     enableInfoCard = true,
     enableTapSound = true,
     treePositions = null,
-    treeCount = 14,
-    treeEdgeMargin = 0.08,
-    treeClearance = 0.1,
+    treeCount = 16,
+    treeEdgeMargin = 0.06,
+    treeClearance = 0.14,
+    riverCorridorHalfWidth = 0.16,
+    minTreeSpacing = 0.11,
     autoDetectHouses = true,
     treeSeed = 7,
     treeBaseY = 0.3,
@@ -509,7 +511,7 @@ export function setupScene1(options = {}) {
   function isWaterHit(hit) {
     const obj = hit.object;
     const name = (obj.name || '').toLowerCase();
-    if (name.includes('river') || name.includes('water')) return true;
+    if (name.includes('river') || name.includes('water') || name.includes('sungai')) return true;
 
     let mat = obj.material;
     if (Array.isArray(mat)) mat = mat[0];
@@ -528,14 +530,14 @@ export function setupScene1(options = {}) {
         pixelCtx.clearRect(0, 0, 1, 1);
         pixelCtx.drawImage(img, px, py, 1, 1, 0, 0, 1, 1);
         const [r, g, b] = pixelCtx.getImageData(0, 0, 1, 1).data;
-        return b > r + 30 && b >= g - 5;
+        return b > r + 25 && b >= g - 5;
       } catch (e) {
         return false;
       }
     }
     if (!map && mat.color) {
       const c = mat.color;
-      return c.b > c.r + 0.12 && c.b >= c.g * 0.95;
+      return c.b > c.r + 0.1 && c.b >= c.g * 0.95;
     }
     return false;
   }
@@ -613,6 +615,27 @@ export function setupScene1(options = {}) {
     });
   }
 
+  function isInRiverCorridor(x, z) {
+    // River sits between Rumah Punggul and Rumah Tinagas in local XZ space
+    const p1x = housePos.punggul[0];
+    const p1z = housePos.punggul[2];
+    const p2x = housePos.tinagas[0];
+    const p2z = housePos.tinagas[2];
+
+    const dx = p2x - p1x;
+    const dz = p2z - p1z;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 1e-6) return false;
+
+    // Perpendicular distance from point (x, z) to line connecting the two longhouses
+    const t = Math.max(-0.4, Math.min(1.4, ((x - p1x) * dx + (z - p1z) * dz) / lenSq));
+    const projX = p1x + t * dx;
+    const projZ = p1z + t * dz;
+    const distToRiverLine = Math.hypot(x - projX, z - projZ);
+
+    return distToRiverLine < riverCorridorHalfWidth;
+  }
+
   function buildTrees(parts) {
     if (disposed || treeSet) return;
 
@@ -636,6 +659,10 @@ export function setupScene1(options = {}) {
     }
 
     function spotHeight(x, z) {
+      // Skip river corridor on the ground plane
+      if (isInRiverCorridor(x, z)) return null;
+
+      // Keep clear of longhouse / obstacle footprints
       for (const r of rects) {
         if (
           x >= r.minX - treeClearance &&
@@ -646,10 +673,17 @@ export function setupScene1(options = {}) {
           return null;
         }
       }
+
+      // Also keep clear of house center points
+      for (const key of ['punggul', 'tinagas']) {
+        const [hx, , hz] = housePos[key];
+        if (Math.hypot(x - hx, z - hz) < treeClearance + 0.12) return null;
+      }
+
       const centre = groundHit(x, z);
       if (!centre || isWaterHit(centre)) return null;
 
-      const radius = 0.06 * treeScale;
+      const radius = 0.05 * treeScale;
       for (let k = 0; k < 8; k++) {
         const a = (k * Math.PI) / 4;
         const hit = groundHit(x + Math.cos(a) * radius, z + Math.sin(a) * radius);
@@ -673,30 +707,21 @@ export function setupScene1(options = {}) {
       const x1 = gl.maxX - inset;
       const z0 = gl.minZ + inset;
       const z1 = gl.maxZ - inset;
-      const rw = x1 - x0;
-      const rd = z1 - z0;
-      const perimeter = 2 * (rw + rd);
-      const spacing = perimeter / treeCount;
 
-      const ringPoint = (dist) => {
-        const t = ((dist % perimeter) + perimeter) % perimeter;
-        if (t < rw) return [x0 + t, z0];
-        if (t < rw + rd) return [x1, z0 + (t - rw)];
-        if (t < 2 * rw + rd) return [x1 - (t - rw - rd), z1];
-        return [x0, z1 - (t - 2 * rw - rd)];
-      };
+      // Scatter naturally across the diorama area while avoiding river & longhouses
+      const maxAttempts = Math.max(200, treeCount * 35);
+      for (let attempt = 0; attempt < maxAttempts && spots.length < treeCount; attempt++) {
+        const x = x0 + rand() * (x1 - x0) + (rand() - 0.5) * 0.05;
+        const z = z0 + rand() * (z1 - z0) + (rand() - 0.5) * 0.05;
 
-      const offsets = [0, 0.35, -0.35, 0.7, -0.7];
-      for (let i = 0; i < treeCount; i++) {
-        const s = 0.8 + rand() * 0.45;
-        for (const o of offsets) {
-          const [x, z] = ringPoint((i + 0.5) * spacing + o * spacing);
-          const y = spotHeight(x, z);
-          if (y === null) continue;
-          if (spots.some((k) => Math.hypot(x - k.x, z - k.z) < spacing * 0.5)) continue;
-          spots.push({ x, z, s, y });
-          break;
-        }
+        if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+        if (spots.some((sp) => Math.hypot(x - sp.x, z - sp.z) < minTreeSpacing)) continue;
+
+        const y = spotHeight(x, z);
+        if (y === null) continue;
+
+        const s = 0.78 + rand() * 0.45;
+        spots.push({ x, z, s, y });
       }
     }
 
