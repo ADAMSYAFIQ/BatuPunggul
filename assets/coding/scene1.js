@@ -240,7 +240,7 @@ export function setupScene1(options = {}) {
     forestVolume = 0.25,
     riverAudioPath = './assets/audio/river.mp3',
     riverVolume = 0.22,
-    duckFactor = 0.4, // ambient volume multiplier while narration plays
+    duckFactor = 0.4,
     onAudioStateChange = null,
     onHouseSelected = null,
     rumahPunggulPos = [-0.42, 0.55, -0.25],
@@ -459,6 +459,8 @@ export function setupScene1(options = {}) {
   const tapRaycaster = new THREE.Raycaster();
 
   function handlePointerTap(pointerNDC, camera) {
+    if (!camera) return false;
+    group.updateMatrixWorld(true);
     tapRaycaster.setFromCamera(pointerNDC, camera);
 
     if (debugTaps) {
@@ -480,13 +482,24 @@ export function setupScene1(options = {}) {
     return false;
   }
 
+  function handleTap(clientX, clientY, camera, domElement) {
+    if (!camera || !domElement) return false;
+    const rect = domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+
+    const pointerNDC = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    return handlePointerTap(pointerNDC, camera);
+  }
+
   /* ---------- Trees ---------- */
 
   let treeSet = null;
 
   const groundRay = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
-  const rayDown = new THREE.Vector3(0, -1, 0);
 
   const pixelCanvas = document.createElement('canvas');
   pixelCanvas.width = 1;
@@ -603,6 +616,8 @@ export function setupScene1(options = {}) {
   function buildTrees(parts) {
     if (disposed || treeSet) return;
 
+    group.updateMatrixWorld(true);
+
     const ground = parts.ground;
     const gl = parts.groundLocal;
     const w = gl.maxX - gl.minX;
@@ -611,11 +626,12 @@ export function setupScene1(options = {}) {
 
     const rects = parts.obstacles.map((o) => o.local);
     const topY = gl.maxY + 1;
+    const localDown = new THREE.Vector3(0, -1, 0).transformDirection(group.matrixWorld).normalize();
 
     function groundHit(x, z) {
       rayOrigin.set(x, topY, z);
       group.localToWorld(rayOrigin);
-      groundRay.set(rayOrigin, rayDown);
+      groundRay.set(rayOrigin, localDown);
       return groundRay.intersectObject(ground, true)[0];
     }
 
@@ -1048,39 +1064,32 @@ export function setupScene1(options = {}) {
       if (popT[key] >= 0) {
         popT[key] += delta;
         const prog = Math.min(1, popT[key] / 0.35);
-        const ease = easeOutBack(prog);
         const label = key === 'punggul' ? punggulLabel : tinagasLabel;
         const baseY = key === 'punggul' ? punggulBaseY : tinagasBaseY;
+        const ease = easeOutBack(prog);
         label.scale.set(0.64 * ease, 0.18 * ease, 1);
-        label.position.y = baseY + (1 - prog) * -0.04;
-        if (popT[key] >= 0.35) {
+        label.position.y = baseY + (1 - prog) * -0.03;
+        if (prog >= 1) {
           popT[key] = -1;
           label.scale.set(0.64, 0.18, 1);
           label.position.y = baseY;
         }
       }
     });
-
-    if (treeSet) {
-      treeSet.apply(elapsedTime);
-    }
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
     stopAllAudio();
-
-    if (infoCard && infoCard.parentNode) {
-      infoCard.parentNode.removeChild(infoCard);
-      infoCard = null;
-    }
-
     ringTexture.dispose();
     smokeTexture.dispose();
     hitGeo.dispose();
     hitMat.dispose();
-
+    if (infoCard && infoCard.parentNode) {
+      infoCard.parentNode.removeChild(infoCard);
+      infoCard = null;
+    }
     group.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
       if (obj.material) {
@@ -1088,16 +1097,12 @@ export function setupScene1(options = {}) {
         mats.forEach((m) => m && m.dispose && m.dispose());
       }
     });
-
-    if (popCtx) {
-      popCtx.close().catch(() => {});
-      popCtx = null;
-    }
   }
 
   return {
     group,
     update,
+    handleTap,
     handlePointerTap,
     setLanguage,
     playNarration,
@@ -1105,13 +1110,8 @@ export function setupScene1(options = {}) {
     stopNarration,
     stopAllAudio,
     setBackgroundMuted,
-    dispose,
-    audioController: {
-      setLanguage,
-      playNarration,
-      pauseNarration,
-      stopNarration,
-      getLanguage: () => currentLang
-    }
+    ensureBackgroundSound,
+    setActiveHouse,
+    dispose
   };
 }
