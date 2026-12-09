@@ -48,7 +48,6 @@ function createSmokeTexture() {
   return texture;
 }
 
-// White ring used for the "tap here" hint and the tap ripple (same as Scene 1)
 function createRingTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -69,8 +68,6 @@ function createRingTexture() {
   return texture;
 }
 
-// Text of the "tap here" message. Murut is left for you to add (until then BM is shown):
-// setupScene2({ hintText: { murut: '...' } })
 const DEFAULT_HINT_TEXT = {
   eng: 'Tap the fireplace!',
   bm: 'Klik pada Api!'
@@ -95,18 +92,19 @@ export function setupScene2(options = {}) {
       [-0.38, 0, -0.2]
     ],
     tapFireplaceToDance = true,
-    // "Tap the fire" hint (a pulsing ring over the fire until the first tap, like Scene 1)
     showHint = true,
-    hintColor = 0xffc857, // warm amber
-    hintSize = 0.14, // ring size, about the size of the tap area around the fire
-    hintHeight = 0.06, // height above the fire's base
-    hintReappearAfter = 0, // seconds without a tap before the hint comes back (0 = never)
-    showHintMessage = true, // a short text message at the bottom of the screen, in the chosen language
-    hintText = {}, // your own wording per language: { murut: '...', bm: '...', eng: '...' }
+    hintColor = 0xffc857,
+    hintSize = 0.14,
+    hintHeight = 0.06,
+    hintReappearAfter = 0,
+    showHintMessage = true,
+    hintText = {},
     initialLang = 'murut',
     onAudioStateChange = null,
     onCelebrateToggle = null
   } = options;
+
+  let disposed = false;
 
   const group = new THREE.Group();
   const sceneHolder = new THREE.Group();
@@ -118,18 +116,27 @@ export function setupScene2(options = {}) {
   let gltfClips = [];
   let isDancing = false;
   let stokeTimer = 0;
-  let nowTime = 0; // elapsed time, updated every frame
+  let nowTime = 0;
 
+  // Stored in sceneHolder local space so rotating/moving the AR group keeps everything aligned
   const firePos = new THREE.Vector3(...campfirePos);
   let fireplaceTarget = null;
   const villagerTargets = [];
   const villagerRoots = [];
   const cloneableVillagers = [];
 
+  // Invisible tap sphere attached to sceneHolder at firePos
+  const fireHitMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.085, 12, 12),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  fireHitMesh.position.copy(firePos).add(new THREE.Vector3(0, 0.03, 0));
+  sceneHolder.add(fireHitMesh);
+
   // Fire light
   const fireLight = new THREE.PointLight(0xff8822, 3.5, 4);
   fireLight.position.copy(firePos).add(new THREE.Vector3(0, 0.05, 0));
-  group.add(fireLight);
+  sceneHolder.add(fireLight);
 
   // Flame sprites
   const flameTex = createFlameTexture();
@@ -150,11 +157,11 @@ export function setupScene2(options = {}) {
     const sprite = new THREE.Sprite(mat);
     sprite.scale.set(w, h, 1);
     sprite.position.set(firePos.x + ox, firePos.y + oy, firePos.z + oz);
-    group.add(sprite);
+    sceneHolder.add(sprite);
     flames.push({ sprite, ox, oy, oz, w, h });
   });
 
-  // "Tap here" hint: a pulsing ring over the fire until the first tap, then a ripple
+  // Hint & ripple rings inside sceneHolder
   const ringTex = createRingTexture();
   const hintMat = new THREE.SpriteMaterial({
     map: ringTex,
@@ -166,7 +173,7 @@ export function setupScene2(options = {}) {
   const hintSprite = new THREE.Sprite(hintMat);
   hintSprite.renderOrder = 10;
   hintSprite.visible = showHint;
-  group.add(hintSprite);
+  sceneHolder.add(hintSprite);
 
   const rippleMat = new THREE.SpriteMaterial({
     map: ringTex,
@@ -178,13 +185,12 @@ export function setupScene2(options = {}) {
   const rippleSprite = new THREE.Sprite(rippleMat);
   rippleSprite.renderOrder = 11;
   rippleSprite.visible = false;
-  group.add(rippleSprite);
+  sceneHolder.add(rippleSprite);
 
   let hintVisible = showHint;
   let rippleT = -1;
   let lastTapAt = 0;
 
-  // Called on the first tap (and every tap after): hides the hint and shows a ripple
   function markInteracted() {
     hintVisible = false;
     lastTapAt = nowTime;
@@ -194,7 +200,6 @@ export function setupScene2(options = {}) {
     }
   }
 
-  // The text message ("Tap the fireplace!") at the bottom of the screen, like the info card in Scene 1
   const hintMessages = { ...DEFAULT_HINT_TEXT, ...hintText };
   let hintBox = null;
   let hintBoxShown = false;
@@ -231,7 +236,6 @@ export function setupScene2(options = {}) {
     return hintBox;
   }
 
-  // Shows or hides the message to match the ring, and keeps its language up to date
   function renderHint() {
     const box = ensureHintBox();
     if (!box) return;
@@ -242,7 +246,6 @@ export function setupScene2(options = {}) {
       box.textContent = hintMessages[lang] || hintMessages.bm || hintMessages.eng || '';
       if (hintVisible) {
         box.style.display = 'block';
-        // next frame, so the fade-in plays
         setTimeout(() => {
           if (hintBox && hintBoxShown) hintBox.style.opacity = '1';
         }, 20);
@@ -261,7 +264,7 @@ export function setupScene2(options = {}) {
     renderHint();
   }
 
-  // Subtle smoke wisps above the fire
+  // Smoke wisps inside sceneHolder
   const smokeTex = createSmokeTexture();
   const smokeCount = 10;
   const smokeHeight = 0.22;
@@ -288,7 +291,7 @@ export function setupScene2(options = {}) {
       depthWrite: false
     });
     const sprite = new THREE.Sprite(mat);
-    group.add(sprite);
+    sceneHolder.add(sprite);
 
     const wisp = {
       sprite,
@@ -305,7 +308,7 @@ export function setupScene2(options = {}) {
     smokes.push(wisp);
   }
 
-  // Rising sparks
+  // Rising sparks inside sceneHolder
   const sparkCount = 60;
   const sparkPositions = new Float32Array(sparkCount * 3);
   for (let i = 0; i < sparkCount; i++) {
@@ -325,9 +328,8 @@ export function setupScene2(options = {}) {
       depthWrite: false
     })
   );
-  group.add(sparks);
+  sceneHolder.add(sparks);
 
-  // Audio setup: Fire crackle (ambient loop) + Celebration dance music
   const fireAudio = fireAudioPath ? new Audio(encodeURI(fireAudioPath)) : null;
   if (fireAudio) {
     fireAudio.loop = true;
@@ -443,7 +445,9 @@ export function setupScene2(options = {}) {
         !fireplaceTarget &&
         (nameLower.includes(fireplaceName.toLowerCase()) ||
           nameLower.includes('fire') ||
-          nameLower.includes('hearth'))
+          nameLower.includes('hearth') ||
+          nameLower.includes('wood') ||
+          nameLower.includes('log'))
       ) {
         fireplaceTarget = obj;
       }
@@ -471,6 +475,25 @@ export function setupScene2(options = {}) {
         }
       }
     });
+  }
+
+  function syncFireElementsToLocalPos() {
+    fireHitMesh.position.set(firePos.x, firePos.y + 0.03, firePos.z);
+    fireLight.position.set(firePos.x, firePos.y + 0.05, firePos.z);
+    flames.forEach((f) => {
+      f.sprite.position.set(firePos.x + f.ox, firePos.y + f.oy, firePos.z + f.oz);
+    });
+    smokes.forEach((wisp) => resetSmokeWisp(wisp, true));
+    const attr = sparkGeo.getAttribute('position');
+    for (let i = 0; i < sparkCount; i++) {
+      attr.setXYZ(
+        i,
+        firePos.x + (Math.random() - 0.5) * 0.03,
+        firePos.y + Math.random() * 0.18,
+        firePos.z + (Math.random() - 0.5) * 0.03
+      );
+    }
+    attr.needsUpdate = true;
   }
 
   function spawnExtraVillagers() {
@@ -527,12 +550,12 @@ export function setupScene2(options = {}) {
     }
   }
 
-  // Load GLB
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   loader.load(
     modelPath,
     (gltf) => {
+      if (disposed) return;
       sceneHolder.add(gltf.scene);
       sceneHolder.updateMatrixWorld(true);
 
@@ -548,26 +571,14 @@ export function setupScene2(options = {}) {
       );
       console.log(
         '[Scene2] Fireplace target found:',
-        fireplaceTarget ? fireplaceTarget.name || '(unnamed)' : 'none (using firePos radius)'
+        fireplaceTarget ? fireplaceTarget.name || '(unnamed)' : 'none (using firePos)'
       );
 
       if (fireplaceTarget) {
-        fireplaceTarget.getWorldPosition(firePos);
-        fireLight.position.set(firePos.x, firePos.y + 0.05, firePos.z);
-        flames.forEach((f) => {
-          f.sprite.position.set(firePos.x + f.ox, firePos.y + f.oy, firePos.z + f.oz);
-        });
-        smokes.forEach((wisp) => resetSmokeWisp(wisp, true));
-        const attr = sparkGeo.getAttribute('position');
-        for (let i = 0; i < sparkCount; i++) {
-          attr.setXYZ(
-            i,
-            firePos.x + (Math.random() - 0.5) * 0.03,
-            firePos.y + Math.random() * 0.18,
-            firePos.z + (Math.random() - 0.5) * 0.03
-          );
-        }
-        attr.needsUpdate = true;
+        const worldFire = new THREE.Vector3();
+        fireplaceTarget.getWorldPosition(worldFire);
+        firePos.copy(sceneHolder.worldToLocal(worldFire));
+        syncFireElementsToLocalPos();
       }
 
       mixers.length = 0;
@@ -616,7 +627,6 @@ export function setupScene2(options = {}) {
     stokeTimer = Math.max(stokeTimer, duration);
   }
 
-  // Raycasting helper for tapping fireplace (and villagers)
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
 
@@ -624,29 +634,21 @@ export function setupScene2(options = {}) {
     if (!camera || !domElement) return 'none';
 
     startFireCrackle();
+    sceneHolder.updateMatrixWorld(true);
 
     const rect = domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return 'none';
+
     pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     raycaster.setFromCamera(pointerNdc, camera);
 
-    if (fireplaceTarget) {
-      const fireHits = raycaster.intersectObject(fireplaceTarget, true);
-      if (fireHits.length > 0) {
-        if (tapFireplaceToDance) {
-          triggerCelebration();
-          return 'villager';
-        }
-        stokeFire(1.0);
-        return 'campfire';
-      }
-    }
+    const fireCandidates = [fireHitMesh];
+    if (fireplaceTarget) fireCandidates.push(fireplaceTarget);
 
-    const distToFire = raycaster.ray.distanceToPoint(
-      firePos.clone().add(new THREE.Vector3(0, 0.03, 0))
-    );
-    if (distToFire < 0.065) {
+    const fireHits = raycaster.intersectObjects(fireCandidates, true);
+    if (fireHits.length > 0) {
       if (tapFireplaceToDance) {
         triggerCelebration();
         return 'villager';
@@ -666,7 +668,6 @@ export function setupScene2(options = {}) {
     return 'none';
   }
 
-  // Narration audio
   const audioFiles = {
     murut: encodeURI('./assets/audio/murut/AR page 2 murut.mpeg'),
     bm: encodeURI('./assets/audio/malay/AR page 2 malay.mp3'),
@@ -690,7 +691,7 @@ export function setupScene2(options = {}) {
   function setLanguage(lang, autoPlay = true) {
     if (!audioFiles[lang]) return;
     currentLang = lang;
-    renderHint(); // the message follows the selected language
+    renderHint();
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -736,6 +737,7 @@ export function setupScene2(options = {}) {
 
   let prevTime = 0;
   function update(elapsedTime) {
+    if (disposed) return;
     const delta = Math.min(elapsedTime - prevTime, 0.05);
     prevTime = elapsedTime;
     nowTime = elapsedTime;
@@ -770,7 +772,6 @@ export function setupScene2(options = {}) {
       f.sprite.scale.set(f.w, f.h * flicker * boost, 1);
     });
 
-    // "Tap the fire" hint: pulses until the first tap (and can come back if nobody taps for a while)
     if (
       hintReappearAfter > 0 &&
       !hintVisible &&
@@ -790,7 +791,6 @@ export function setupScene2(options = {}) {
       hintMat.opacity = 0.5 + 0.4 * pulse;
     }
 
-    // Ripple that spreads out from the fire when it is tapped
     if (rippleT >= 0) {
       rippleT += delta;
       const p = Math.min(1, rippleT / 0.6);
@@ -844,8 +844,9 @@ export function setupScene2(options = {}) {
     attr.needsUpdate = true;
   }
 
-  // Call when leaving this scene: removes the message from the page and frees what the scene used
   function dispose() {
+    if (disposed) return;
+    disposed = true;
     if (hintBox) {
       hintBox.remove();
       hintBox = null;
