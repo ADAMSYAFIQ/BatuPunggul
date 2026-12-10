@@ -14,53 +14,97 @@ const STAND_UP_ROTATION_X = Math.PI / 2;
 // Smaller scale (closer to tutorial's compact proportions) prevents top-heavy wobble on an A5 marker
 const MODEL_SCALE = 0.3;
 
-// Maps UI/button codes to scene audioController keys ('bm', 'eng', 'murut')
-const SCENE_LANG_MAP = {
-  BM: 'bm',
-  bm: 'bm',
-  MALAY: 'bm',
-  malay: 'bm',
-  ENG: 'eng',
-  EN: 'eng',
-  eng: 'eng',
-  MURUT: 'murut',
-  murut: 'murut',
+const MODEL_FOLDER = './assets/models/';
+const CODING_FOLDER = './assets/coding/';
+const AUDIO_BASE_FOLDER = './assets/audio/';
+const TOTAL_SCENES = 12;
+
+const LANG_CONFIG = {
+  BM: { folder: 'malay', label: 'malay', sceneKey: 'bm' },
+  ENG: { folder: 'eng', label: 'eng', sceneKey: 'eng' },
+  MURUT: { folder: 'murut', label: 'murut', sceneKey: 'murut' },
 };
 
-const AUDIO_BASE_FOLDER = './assets/audio/';
-const LANG_AUDIO_CONFIG = {
-  bm: { folder: 'malay', label: 'malay' },
-  eng: { folder: 'eng', label: 'eng' },
-  murut: { folder: 'murut', label: 'murut' },
-};
 const AUDIO_EXTENSIONS = ['mp3', 'mpeg'];
+
+const scenes = Array.from({ length: TOTAL_SCENES }, (_, i) => ({
+  num: i + 1,
+  title: `Scene ${i + 1}`,
+  src: `${MODEL_FOLDER}scene${i + 1}.glb`,
+}));
+
+const getAudioCandidates = (sceneNum, lang) => {
+  const cfg = LANG_CONFIG[lang] || LANG_CONFIG.BM;
+  return AUDIO_EXTENSIONS.map(
+    (ext) => `${AUDIO_BASE_FOLDER}${cfg.folder}/AR page ${sceneNum} ${cfg.label}.${ext}`
+  );
+};
+
+function normalizeLangKey(langInput) {
+  if (!langInput) return 'BM';
+  const upper = String(langInput).toUpperCase();
+  if (upper === 'EN' || upper === 'ENG') return 'ENG';
+  if (upper === 'MALAY' || upper === 'BM') return 'BM';
+  if (upper === 'MURUT') return 'MURUT';
+  return 'BM';
+}
 
 let mindarThree = null;
 let activeSceneModule = null;
-let currentSceneLang = 'murut';
+let currentSceneNumber = 1;
+let currentLangKey = 'BM';
 let isStarting = false;
 let cleanupPointerListener = null;
+
+const narrationAudio = new Audio();
+narrationAudio.preload = 'auto';
+let activeAudioCandidates = [];
+let activeAudioIndex = 0;
 
 function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
 }
 
-function getAudioCandidates(sceneNumber, langKey) {
-  const cfg = LANG_AUDIO_CONFIG[langKey] || LANG_AUDIO_CONFIG.murut;
-  return AUDIO_EXTENSIONS.map(
-    (ext) => `${AUDIO_BASE_FOLDER}${cfg.folder}/AR page ${sceneNumber} ${cfg.label}.${ext}`
-  );
+async function tryPlayAudioCandidate(autoPlay = true) {
+  if (activeAudioIndex >= activeAudioCandidates.length) return;
+  const rawSrc = activeAudioCandidates[activeAudioIndex];
+  narrationAudio.src = encodeURI(rawSrc);
+  narrationAudio.currentTime = 0;
+  narrationAudio.load();
+
+  if (!autoPlay) return;
+  try {
+    await narrationAudio.play();
+  } catch {
+    if (narrationAudio.error) {
+      activeAudioIndex += 1;
+      await tryPlayAudioCandidate(true);
+    }
+  }
 }
 
-export function setARLanguage(langInput, autoPlay = true) {
-  const mapped = SCENE_LANG_MAP[langInput] || 'murut';
-  currentSceneLang = mapped;
+narrationAudio.addEventListener('error', async () => {
+  if (!activeAudioCandidates.length) return;
+  activeAudioIndex += 1;
+  if (activeAudioIndex < activeAudioCandidates.length) {
+    await tryPlayAudioCandidate(!narrationAudio.paused);
+  }
+});
+
+export async function setARLanguage(langInput, autoPlay = true) {
+  currentLangKey = normalizeLangKey(langInput);
+  const cfg = LANG_CONFIG[currentLangKey] || LANG_CONFIG.BM;
 
   if (activeSceneModule?.audioController?.setLanguage) {
-    activeSceneModule.audioController.setLanguage(mapped, autoPlay);
+    activeSceneModule.audioController.setLanguage(cfg.sceneKey, false);
   } else if (typeof activeSceneModule?.setLanguage === 'function') {
-    activeSceneModule.setLanguage(mapped, autoPlay);
+    activeSceneModule.setLanguage(cfg.sceneKey, false);
   }
+
+  narrationAudio.pause();
+  activeAudioCandidates = getAudioCandidates(currentSceneNumber, currentLangKey);
+  activeAudioIndex = 0;
+  await tryPlayAudioCandidate(autoPlay);
 }
 
 function clearContainerVisuals({ removeMindarUI = true } = {}) {
@@ -91,6 +135,9 @@ async function stopCurrentAR() {
     cleanupPointerListener();
     cleanupPointerListener = null;
   }
+
+  narrationAudio.pause();
+  narrationAudio.currentTime = 0;
 
   if (activeSceneModule) {
     if (typeof activeSceneModule.dispose === 'function') {
@@ -126,24 +173,59 @@ async function stopCurrentAR() {
   clearContainerVisuals({ removeMindarUI: true });
 }
 
+function triggerActiveSceneInteraction() {
+  if (!activeSceneModule) return;
+
+  if (typeof activeSceneModule.triggerThunderstorm === 'function') {
+    activeSceneModule.triggerThunderstorm();
+    return;
+  }
+  if (typeof activeSceneModule.triggerLaughAndAngry === 'function') {
+    activeSceneModule.triggerLaughAndAngry();
+    return;
+  }
+  if (typeof activeSceneModule.triggerInteraction === 'function') {
+    activeSceneModule.triggerInteraction();
+    return;
+  }
+  if (typeof activeSceneModule.handleTap === 'function') {
+    const targetCanvas = mindarThree?.renderer?.domElement || container?.querySelector('canvas');
+    if (targetCanvas && mindarThree?.camera) {
+      const rect = targetCanvas.getBoundingClientRect();
+      activeSceneModule.handleTap(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
+        mindarThree.camera,
+        targetCanvas
+      );
+    }
+  }
+}
+
 async function startAR(event) {
   if (!container || isStarting) return;
   isStarting = true;
 
   if (event?.detail?.lang) {
-    currentSceneLang = SCENE_LANG_MAP[event.detail.lang] || currentSceneLang;
+    currentLangKey = normalizeLangKey(event.detail.lang);
   }
 
-  const sceneNumber = Number(
-    event?.detail?.sceneNumber || sceneSelect?.value || 1
-  );
+  const rawSceneNum = Number(event?.detail?.sceneNumber || sceneSelect?.value || 1);
+  const sceneNumber = Math.min(TOTAL_SCENES, Math.max(1, rawSceneNum));
+  currentSceneNumber = sceneNumber;
+  const activeScene = scenes[sceneNumber - 1] || {
+    num: sceneNumber,
+    title: `Scene ${sceneNumber}`,
+    src: `${MODEL_FOLDER}scene${sceneNumber}.glb`,
+  };
   const targetIndex = Math.max(0, sceneNumber - 1);
+  const cfg = LANG_CONFIG[currentLangKey] || LANG_CONFIG.BM;
 
-  console.log(`[AR Debug] startAR dipanggil untuk Scene ${sceneNumber} (targetIndex: ${targetIndex})`);
+  console.log(`[AR Debug] startAR dipanggil untuk ${activeScene.title} (targetIndex: ${targetIndex})`);
 
   try {
     await stopCurrentAR();
-    setStatus(`Memuatkan target & meminta kamera untuk Scene ${sceneNumber}...`);
+    setStatus(`Memuatkan target & meminta kamera untuk ${activeScene.title}...`);
 
     // MindAR built-in OneEuroFilter smoothing (filterMinCF & filterBeta) stops jitter natively
     mindarThree = new MindARThree({
@@ -160,20 +242,22 @@ async function startAR(event) {
     scene.add(hemiLight);
 
     const anchor = mindarThree.addAnchor(targetIndex);
-    const modelPath = `./assets/models/scene${sceneNumber}.glb`;
+    const modelPath = activeScene.src;
+    activeAudioCandidates = getAudioCandidates(sceneNumber, currentLangKey);
+    activeAudioIndex = 0;
 
     let sceneLoaded = false;
     try {
-      const mod = await import(`./assets/coding/scene${sceneNumber}.js?v=${Date.now()}`);
+      const mod = await import(`${CODING_FOLDER}scene${sceneNumber}.js?v=${Date.now()}`);
       const setupFn = mod[`setupScene${sceneNumber}`] || mod.setupScene;
 
       if (typeof setupFn === 'function') {
         activeSceneModule = setupFn({
           modelPath,
-          initialLang: currentSceneLang,
-          audioCandidates: getAudioCandidates(sceneNumber, currentSceneLang),
-          fireAudioPath: './assets/audio/fire_crackle.mp3',
-          celebrateAudioPath: './assets/audio/celebrate.mp3',
+          initialLang: cfg.sceneKey,
+          audioCandidates: activeAudioCandidates,
+          fireAudioPath: `${AUDIO_BASE_FOLDER}fire_crackle.mp3`,
+          celebrateAudioPath: `${AUDIO_BASE_FOLDER}celebrate.mp3`,
         });
         if (activeSceneModule?.group) {
           activeSceneModule.group.rotation.x = STAND_UP_ROTATION_X;
@@ -183,7 +267,7 @@ async function startAR(event) {
         }
       }
     } catch (modErr) {
-      console.warn(`./assets/coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
+      console.warn(`${CODING_FOLDER}scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
     }
 
     if (!sceneLoaded) {
@@ -209,21 +293,9 @@ async function startAR(event) {
       }
 
       const targetCanvas = mindarThree?.renderer?.domElement || container?.querySelector('canvas');
-      if (activeSceneModule && targetCanvas) {
-        if (typeof activeSceneModule.handleTap === 'function') {
-          const hit = activeSceneModule.handleTap(e.clientX, e.clientY, camera, targetCanvas);
-          console.log('[AR Tap]', hit);
-        } else if (typeof activeSceneModule.handlePointerTap === 'function') {
-          const rect = targetCanvas.getBoundingClientRect();
-          if (rect.width && rect.height) {
-            const ndc = new THREE.Vector2(
-              ((e.clientX - rect.left) / rect.width) * 2 - 1,
-              -((e.clientY - rect.top) / rect.height) * 2 + 1
-            );
-            const hit = activeSceneModule.handlePointerTap(ndc, camera);
-            console.log('[AR Tap]', hit);
-          }
-        }
+      if (activeSceneModule && typeof activeSceneModule.handleTap === 'function' && targetCanvas) {
+        const hit = activeSceneModule.handleTap(e.clientX, e.clientY, camera, targetCanvas);
+        console.log('[AR Tap]', hit);
       }
     };
 
@@ -235,17 +307,18 @@ async function startAR(event) {
     };
 
     anchor.onTargetFound = () => {
-      setStatus(`Penanda Scene ${sceneNumber} dikesan! Model AR aktif.`);
+      setStatus(`Penanda ${activeScene.title} dikesan! Model AR aktif.`);
     };
 
     anchor.onTargetLost = () => {
-      setStatus(`Halakan kamera ke penanda Scene ${sceneNumber}...`);
+      setStatus(`Halakan kamera ke penanda ${activeScene.title}...`);
     };
 
     await mindarThree.start();
+    await tryPlayAudioCandidate(false);
 
     container.classList.add('is-running');
-    setStatus(`Kamera AR aktif (Scene ${sceneNumber}) — halakan ke penanda`);
+    setStatus(`Kamera AR aktif (${activeScene.title}) — halakan ke penanda`);
 
     const clock = new THREE.Clock();
     renderer.setAnimationLoop(() => {
@@ -272,4 +345,8 @@ document.addEventListener('request-ar-language', (e) => {
   if (e?.detail?.lang) {
     setARLanguage(e.detail.lang, e.detail.autoPlay ?? true);
   }
+});
+
+document.addEventListener('request-ar-interact', () => {
+  triggerActiveSceneInteraction();
 });
