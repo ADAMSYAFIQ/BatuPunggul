@@ -6,14 +6,13 @@ const container = document.getElementById('ar-container');
 const statusEl = document.getElementById('ar-status');
 const sceneSelect = document.getElementById('ar-scene-select');
 
-// Tukar nama fail ini jika fail .mind gabungan Isya bernama lain (contohnya './assets/targets/targets.mind')
 const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 
 // +Math.PI / 2 stands +Y up perpendicular to the MindAR marker XY plane; use -Math.PI / 2 if inverted
 const STAND_UP_ROTATION_X = Math.PI / 2;
 
-// Lower this number (e.g. 0.45 - 0.65) to make the model appear smaller on the marker
-const MODEL_SCALE = 0.6;
+// Smaller scale (closer to tutorial's compact proportions) prevents top-heavy wobble on an A5 marker
+const MODEL_SCALE = 0.3;
 
 let mindarThree = null;
 let activeSceneModule = null;
@@ -35,7 +34,6 @@ function clearContainerVisuals({ removeMindarUI = true } = {}) {
     });
   }
 
-  // Hanya buang elemen UI MindAR apabila benar-benar menghentikan atau gagal memulakan AR
   if (removeMindarUI) {
     const leftoverMindarUI = document.querySelectorAll(
       '.mindar-ui-overlay, .mindar-ui-loading, .mindar-ui-scanning, [class*="mindar-ui"]'
@@ -95,7 +93,6 @@ async function startAR(event) {
   const sceneNumber = Number(
     event?.detail?.sceneNumber || sceneSelect?.value || 1
   );
-  // Dalam satu fail .mind gabungan: Scene 1 = index 0, Scene 2 = index 1, dst.
   const targetIndex = Math.max(0, sceneNumber - 1);
 
   console.log(`[AR Debug] startAR dipanggil untuk Scene ${sceneNumber} (targetIndex: ${targetIndex})`);
@@ -104,15 +101,18 @@ async function startAR(event) {
     await stopCurrentAR();
     setStatus(`Memuatkan target & meminta kamera untuk Scene ${sceneNumber}...`);
 
+    // MindAR built-in OneEuroFilter smoothing (filterMinCF & filterBeta) stops jitter natively
     mindarThree = new MindARThree({
       container,
       imageTargetSrc: COMBINED_MIND_PATH,
       maxTrack: 1,
+      filterMinCF: 0.0001,
+      filterBeta: 0.001,
     });
 
     const { renderer, scene, camera } = mindarThree;
 
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.4);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xbbbbff, 1.4);
     scene.add(hemiLight);
 
     const anchor = mindarThree.addAnchor(targetIndex);
@@ -146,7 +146,7 @@ async function startAR(event) {
         modelPath,
         (gltf) => {
           gltf.scene.scale.setScalar(MODEL_SCALE);
-          gltf.scene.position.set(0, 0, 0.1);
+          gltf.scene.position.set(0, 0, 0);
           gltf.scene.rotation.x = STAND_UP_ROTATION_X;
           anchor.group.add(gltf.scene);
         },
@@ -158,7 +158,6 @@ async function startAR(event) {
     }
 
     const onPointerDown = (e) => {
-      // Abaikan klik yang bermula pada butang, link, atau dropdown UI
       if (e.target && e.target.closest('button, a, select, input, .ar-page-switcher-bar, .ar-right-rail, .topbar')) {
         return;
       }
@@ -185,9 +184,7 @@ async function startAR(event) {
       setStatus(`Halakan kamera ke penanda Scene ${sceneNumber}...`);
     };
 
-    console.log('[AR Debug] Memulakan mindarThree.start()...');
     await mindarThree.start();
-    console.log('[AR Debug] mindarThree.start() berjaya!');
 
     container.classList.add('is-running');
     setStatus(`Kamera AR aktif (Scene ${sceneNumber}) — halakan ke penanda`);
@@ -210,6 +207,5 @@ async function startAR(event) {
 }
 
 document.addEventListener('request-ar-start', (e) => {
-  console.log('[AR Debug] Event request-ar-start diterima:', e?.detail);
   startAR(e);
 });
