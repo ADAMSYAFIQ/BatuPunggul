@@ -10,9 +10,8 @@ const sceneSelect = document.getElementById('ar-scene-select');
 const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 const MODEL_ROTATION_X = Math.PI / 2;
 const MODEL_OFFSET = [0, 0, 0.01];
-const MODEL_SCALE = 0.6;
 
-const LANG_KEY_MAP = {
+const SCENE_LANG_MAP = {
   BM: 'bm',
   bm: 'bm',
   MALAY: 'bm',
@@ -34,8 +33,8 @@ function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
 }
 
-export function setSceneLanguage(langInput, autoPlay = true) {
-  const mapped = LANG_KEY_MAP[langInput] || 'murut';
+export function setARLanguage(langInput, autoPlay = true) {
+  const mapped = SCENE_LANG_MAP[langInput] || 'murut';
   currentSceneLang = mapped;
 
   if (activeSceneModule?.audioController?.setLanguage) {
@@ -43,18 +42,6 @@ export function setSceneLanguage(langInput, autoPlay = true) {
   } else if (typeof activeSceneModule?.setLanguage === 'function') {
     activeSceneModule.setLanguage(mapped, autoPlay);
   }
-}
-
-export function playSceneNarration() {
-  activeSceneModule?.audioController?.playNarration?.();
-}
-
-export function pauseSceneNarration() {
-  activeSceneModule?.audioController?.pauseNarration?.();
-}
-
-export function stopSceneNarration() {
-  activeSceneModule?.audioController?.stopNarration?.();
 }
 
 function clearContainerVisuals({ removeMindarUI = true } = {}) {
@@ -122,7 +109,6 @@ function createOrientedHolder(childObj) {
   const holder = new THREE.Group();
   holder.rotation.x = MODEL_ROTATION_X;
   holder.position.set(MODEL_OFFSET[0], MODEL_OFFSET[1], MODEL_OFFSET[2]);
-  holder.scale.setScalar(MODEL_SCALE);
   holder.add(childObj);
   return holder;
 }
@@ -132,7 +118,7 @@ async function startAR(event) {
   isStarting = true;
 
   if (event?.detail?.lang) {
-    currentSceneLang = LANG_KEY_MAP[event.detail.lang] || currentSceneLang;
+    currentSceneLang = SCENE_LANG_MAP[event.detail.lang] || currentSceneLang;
   }
 
   const sceneNumber = Number(event?.detail?.sceneNumber || sceneSelect?.value || 1);
@@ -146,8 +132,6 @@ async function startAR(event) {
       container,
       imageTargetSrc: COMBINED_MIND_PATH,
       maxTrack: 1,
-      filterMinCF: 0.001,
-      filterBeta: 0.03,
     });
 
     const { renderer, scene, camera } = mindarThree;
@@ -213,10 +197,22 @@ async function startAR(event) {
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 15) return;
 
       const targetCanvas = mindarThree?.renderer?.domElement || container?.querySelector('canvas');
-      if (activeSceneModule && typeof activeSceneModule.handleTap === 'function' && targetCanvas) {
+      if (activeSceneModule && targetCanvas) {
         scene.updateMatrixWorld(true);
-        const hit = activeSceneModule.handleTap(e.clientX, e.clientY, camera, targetCanvas);
-        console.log('[AR Tap]', hit);
+        if (typeof activeSceneModule.handleTap === 'function') {
+          const hit = activeSceneModule.handleTap(e.clientX, e.clientY, camera, targetCanvas);
+          console.log('[AR Tap]', hit);
+        } else if (typeof activeSceneModule.handlePointerTap === 'function') {
+          const rect = targetCanvas.getBoundingClientRect();
+          if (rect.width && rect.height) {
+            const ndc = new THREE.Vector2(
+              ((e.clientX - rect.left) / rect.width) * 2 - 1,
+              -((e.clientY - rect.top) / rect.height) * 2 + 1
+            );
+            const hit = activeSceneModule.handlePointerTap(ndc, camera);
+            console.log('[AR Tap]', hit);
+          }
+        }
       }
     };
 
@@ -262,6 +258,6 @@ document.addEventListener('request-ar-start', (e) => {
 
 document.addEventListener('request-ar-language', (e) => {
   if (e?.detail?.lang) {
-    setSceneLanguage(e.detail.lang, e.detail.autoPlay ?? true);
+    setARLanguage(e.detail.lang, e.detail.autoPlay ?? true);
   }
 });
