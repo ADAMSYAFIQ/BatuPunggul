@@ -129,7 +129,7 @@ async function startAR(event) {
         }
       }
     } catch (modErr) {
-      console.warn(`Modul ./coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
+      console.warn(`./assets/coding/scene${sceneNumber}.js belum sedia atau gagal dimuatkan:`, modErr);
     }
 
     if (!sceneLoaded) {
