@@ -12,7 +12,7 @@ const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 const STAND_UP_ROTATION_X = Math.PI / 2;
 
 // Smaller scale (closer to tutorial's compact proportions) prevents top-heavy wobble on an A5 marker
-const MODEL_SCALE = 0.3;
+const MODEL_SCALE = 0.6;
 
 let mindarThree = null;
 let activeSceneModule = null;
@@ -102,13 +102,13 @@ async function startAR(event) {
     setStatus(`Memuatkan target & meminta kamera untuk Scene ${sceneNumber}...`);
 
     // MindAR built-in OneEuroFilter smoothing (filterMinCF & filterBeta) stops jitter natively
-    mindarThree = new MindARThree({
-      container,
-      imageTargetSrc: COMBINED_MIND_PATH,
-      maxTrack: 1,
-      filterMinCF: 0.0001,
-      filterBeta: 0.001,
-    });
+   mindarThree = new MindARThree({
+  container,
+  imageTargetSrc: COMBINED_MIND_PATH,
+  maxTrack: 1,
+  filterMinCF: 0.001,
+  filterBeta: 0.03,
+});
 
     const { renderer, scene, camera } = mindarThree;
 
