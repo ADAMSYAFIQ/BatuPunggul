@@ -3,6 +3,26 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 
+function createRingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function createCalloutSprite(
   text = 'HAHAHA!',
   bgColor = 'rgba(20, 83, 45, 0.94)',
@@ -50,6 +70,11 @@ function createCalloutSprite(
   return sprite;
 }
 
+const DEFAULT_HINT_TEXT = {
+  eng: 'Tap a villager or Aki to react!',
+  bm: 'Ketuk penduduk kampung atau Aki untuk tindak balas!'
+};
+
 export function setupScene7(options = {}) {
   const {
     modelPath = './assets/models/scene7.glb',
@@ -69,10 +94,19 @@ export function setupScene7(options = {}) {
       [-0.26, 0, 0.16],
       [0.3, 0, -0.16]
     ],
+    showHint = true,
+    hintColor = 0x4ade80,
+    hintSize = 0.16,
+    hintHeight = 0.14,
+    hintReappearAfter = 0,
+    showHintMessage = true,
+    hintText = {},
     initialLang = 'murut',
     onAudioStateChange = null,
     onScene7Triggered = null
   } = options;
+
+  let disposed = false;
 
   const group = new THREE.Group();
   const sceneHolder = new THREE.Group();
@@ -93,17 +127,18 @@ export function setupScene7(options = {}) {
   let isActive = false;
   let actionTimer = 0;
   let actionDuration = 2.0;
+  let nowTime = 0;
 
-  // Lighting: warm village light + angry crimson accent over Aki
+  // Lighting inside sceneHolder so it moves & rotates with the scene
   const moodLight = new THREE.PointLight(0xffe4b5, 1.4, 5);
   moodLight.position.set(0, 0.9, 0.4);
-  group.add(moodLight);
+  sceneHolder.add(moodLight);
 
   const akiAngryLight = new THREE.PointLight(0xff3b30, 0.0, 2.5);
   akiAngryLight.position.set(akiPos[0], akiPos[1] + 0.35, akiPos[2] + 0.2);
-  group.add(akiAngryLight);
+  sceneHolder.add(akiAngryLight);
 
-  // Floating Callouts: Villagers laughing vs. Aki angry
+  // Floating Callouts inside sceneHolder
   const laughBaseY = villagerPos[1] + 0.32;
   const laughSprite = createCalloutSprite(
     'HAHAHA!',
@@ -112,7 +147,7 @@ export function setupScene7(options = {}) {
     '#f0fdf4'
   );
   laughSprite.position.set(villagerPos[0], laughBaseY, villagerPos[2]);
-  group.add(laughSprite);
+  sceneHolder.add(laughSprite);
 
   const angryBaseY = akiPos[1] + 0.36;
   const angrySprite = createCalloutSprite(
@@ -122,7 +157,110 @@ export function setupScene7(options = {}) {
     '#fef2f2'
   );
   angrySprite.position.set(akiPos[0], angryBaseY, akiPos[2]);
-  group.add(angrySprite);
+  sceneHolder.add(angrySprite);
+
+  // Hint ring & tap ripple (matching Scene 2 & Scene 8)
+  const ringTex = createRingTexture();
+  const hintMat = new THREE.SpriteMaterial({
+    map: ringTex,
+    color: new THREE.Color(hintColor),
+    transparent: true,
+    depthTest: false,
+    depthWrite: false
+  });
+  const hintSprite = new THREE.Sprite(hintMat);
+  hintSprite.renderOrder = 10;
+  hintSprite.visible = showHint;
+  sceneHolder.add(hintSprite);
+
+  const rippleMat = new THREE.SpriteMaterial({
+    map: ringTex,
+    color: new THREE.Color(hintColor),
+    transparent: true,
+    depthTest: false,
+    depthWrite: false
+  });
+  const rippleSprite = new THREE.Sprite(rippleMat);
+  rippleSprite.renderOrder = 11;
+  rippleSprite.visible = false;
+  sceneHolder.add(rippleSprite);
+
+  let hintVisible = showHint;
+  let rippleT = -1;
+  let lastTapAt = 0;
+
+  function markInteracted() {
+    hintVisible = false;
+    lastTapAt = nowTime;
+    if (showHint) {
+      rippleT = 0;
+      rippleSprite.visible = true;
+    }
+  }
+
+  const hintMessages = { ...DEFAULT_HINT_TEXT, ...hintText };
+  let hintBox = null;
+  let hintBoxShown = false;
+  let hintBoxLang = '';
+
+  function ensureHintBox() {
+    if (!showHintMessage || typeof document === 'undefined') return null;
+    if (hintBox) return hintBox;
+    hintBox = document.createElement('div');
+    Object.assign(hintBox.style, {
+      position: 'fixed',
+      left: '50%',
+      bottom: '18px',
+      transform: 'translateX(-50%)',
+      maxWidth: 'min(92vw, 420px)',
+      background: 'rgba(15, 23, 42, 0.94)',
+      color: '#ffffff',
+      padding: '10px 18px',
+      borderRadius: '999px',
+      border: '2px solid #4ade80',
+      fontFamily: 'sans-serif',
+      fontSize: '15px',
+      fontWeight: 'bold',
+      lineHeight: '1.3',
+      textAlign: 'center',
+      zIndex: '30',
+      display: 'none',
+      opacity: '0',
+      transition: 'opacity 0.3s',
+      pointerEvents: 'none',
+      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
+    });
+    document.body.appendChild(hintBox);
+    return hintBox;
+  }
+
+  function renderHint() {
+    const box = ensureHintBox();
+    if (!box) return;
+    const lang = typeof currentLang === 'string' ? currentLang : initialLang;
+    if (hintVisible !== hintBoxShown || lang !== hintBoxLang) {
+      hintBoxShown = hintVisible;
+      hintBoxLang = lang;
+      box.textContent = hintMessages[lang] || hintMessages.bm || hintMessages.eng || '';
+      if (hintVisible) {
+        box.style.display = 'block';
+        setTimeout(() => {
+          if (hintBox && hintBoxShown) hintBox.style.opacity = '1';
+        }, 20);
+      } else {
+        box.style.opacity = '0';
+        setTimeout(() => {
+          if (hintBox && !hintBoxShown) hintBox.style.display = 'none';
+        }, 320);
+      }
+    }
+  }
+
+  function setHintVisible(visible = true) {
+    hintVisible = !!visible;
+    hintSprite.visible = hintVisible;
+    renderHint();
+  }
 
   // Audio setup: Villager laugh SFX (+ optional Aki angry SFX)
   const laughAudio = laughAudioPath ? new Audio(encodeURI(laughAudioPath)) : null;
@@ -130,7 +268,7 @@ export function setupScene7(options = {}) {
     laughAudio.volume = laughVolume;
     laughAudio.preload = 'auto';
     laughAudio.addEventListener('error', () => {
-      console.warn('Could not load villager laugh audio:', laughAudio.src);
+      if (!disposed) console.warn('Could not load villager laugh audio:', laughAudio.src);
     });
   }
 
@@ -139,7 +277,7 @@ export function setupScene7(options = {}) {
     angryAudio.volume = angryVolume;
     angryAudio.preload = 'auto';
     angryAudio.addEventListener('error', () => {
-      console.warn('Could not load Aki angry audio:', angryAudio.src);
+      if (!disposed) console.warn('Could not load Aki angry audio:', angryAudio.src);
     });
   }
 
@@ -355,6 +493,7 @@ export function setupScene7(options = {}) {
   loader.load(
     modelPath,
     (gltf) => {
+      if (disposed) return;
       sceneHolder.add(gltf.scene);
       sceneHolder.updateMatrixWorld(true);
 
@@ -390,6 +529,8 @@ export function setupScene7(options = {}) {
   );
 
   function triggerLaughAndAngry() {
+    if (disposed) return;
+    markInteracted();
     actionTimer = 0;
     laughSprite.visible = true;
     angrySprite.visible = true;
@@ -419,14 +560,17 @@ export function setupScene7(options = {}) {
     }
   }
 
-  // Raycasting tap helper
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
 
   function handleTap(clientX, clientY, camera, domElement) {
-    if (!camera || !domElement) return 'none';
+    if (disposed || !camera || !domElement) return 'none';
+
+    sceneHolder.updateMatrixWorld(true);
 
     const rect = domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return 'none';
+
     pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
@@ -451,7 +595,6 @@ export function setupScene7(options = {}) {
     return 'none';
   }
 
-  // Narration Audio Setup (Murut / BM / Eng)
   const audioFiles = {
     murut: encodeURI('./assets/audio/murut/AR page 7 murut.mpeg'),
     bm: encodeURI('./assets/audio/malay/AR page 7 malay.mp3'),
@@ -472,6 +615,7 @@ export function setupScene7(options = {}) {
   narrationAudio.addEventListener('pause', () => notifyAudioState('paused'));
   narrationAudio.addEventListener('ended', () => notifyAudioState('ended'));
   narrationAudio.addEventListener('error', () => {
+    if (disposed) return;
     console.warn('Could not load narration audio:', narrationAudio.src);
     notifyAudioState('error');
   });
@@ -480,6 +624,7 @@ export function setupScene7(options = {}) {
     if (!audioFiles[lang]) return;
     const wasPlaying = !narrationAudio.paused;
     currentLang = lang;
+    renderHint();
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -513,6 +658,7 @@ export function setupScene7(options = {}) {
 
   function stopAllAudio() {
     stopNarration();
+    setHintVisible(false);
     if (laughAudio) {
       laughAudio.pause();
       laughAudio.currentTime = 0;
@@ -525,23 +671,57 @@ export function setupScene7(options = {}) {
 
   let prevElapsed = 0;
   function update(elapsedTime) {
-    const delta = Math.min(elapsedTime - prevElapsed, 0.05);
+    if (disposed) return;
+    const delta = Math.min(Math.max(elapsedTime - prevElapsed, 0), 0.05);
     prevElapsed = elapsedTime;
+    nowTime = elapsedTime;
 
     if (mixers.length > 0) {
       mixers.forEach((m) => m.update(delta));
+    }
+
+    if (
+      hintReappearAfter > 0 &&
+      !hintVisible &&
+      !isActive &&
+      lastTapAt > 0 &&
+      elapsedTime - lastTapAt > hintReappearAfter
+    ) {
+      hintVisible = true;
+    }
+
+    hintSprite.visible = hintVisible;
+    renderHint();
+
+    if (hintVisible) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3);
+      const s = hintSize * (0.85 + 0.25 * pulse);
+      hintSprite.scale.set(s, s, 1);
+      hintSprite.position.set(villagerPos[0], villagerPos[1] + hintHeight, villagerPos[2]);
+      hintMat.opacity = 0.5 + 0.4 * pulse;
+    }
+
+    if (rippleT >= 0) {
+      rippleT += delta;
+      const p = Math.min(1, rippleT / 0.6);
+      const s = hintSize * (0.8 + 1.8 * p);
+      rippleSprite.scale.set(s, s, 1);
+      rippleSprite.position.set(villagerPos[0], villagerPos[1] + hintHeight, villagerPos[2]);
+      rippleMat.opacity = (1 - p) * 0.8;
+      if (p >= 1) {
+        rippleT = -1;
+        rippleSprite.visible = false;
+      }
     }
 
     if (isActive) {
       actionTimer += delta;
       const progress = Math.min(1, actionTimer / actionDuration);
 
-      // Laugh callout bounces cheerfully
       const laughPop = 1 + Math.abs(Math.sin(elapsedTime * 11)) * 0.14;
       laughSprite.scale.set(0.48 * laughPop, 0.15 * laughPop, 1);
       laughSprite.position.y = laughBaseY + Math.abs(Math.sin(elapsedTime * 11)) * 0.025;
 
-      // Angry callout shakes sharply above Aki
       angrySprite.position.x = akiPos[0] + Math.sin(elapsedTime * 34) * 0.014 * (1 - progress * 0.4);
       angrySprite.position.y = angryBaseY + Math.sin(elapsedTime * 16) * 0.01;
       akiAngryLight.intensity = 2.2 + Math.abs(Math.sin(elapsedTime * 15)) * 2.5 * (1 - progress * 0.4);
@@ -562,12 +742,43 @@ export function setupScene7(options = {}) {
     }
   }
 
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+
+    if (hintBox) {
+      hintBox.remove();
+      hintBox = null;
+    }
+    hintBoxShown = false;
+
+    stopAllAudio();
+    mixers.forEach((m) => m.stopAllAction());
+
+    group.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.isInstancedMesh) obj.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      mats.forEach((m) => {
+        Object.keys(m).forEach((k) => {
+          const v = m[k];
+          if (v && v.isTexture) v.dispose();
+        });
+        m.dispose();
+      });
+    });
+
+    group.removeFromParent();
+  }
+
   return {
     group,
     update,
     triggerLaughAndAngry,
     handleTap,
+    setHintVisible,
     stopAllAudio,
+    dispose,
     audioController: {
       setLanguage,
       playNarration,
