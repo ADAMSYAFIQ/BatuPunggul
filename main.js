@@ -9,6 +9,9 @@ const sceneSelect = document.getElementById('ar-scene-select');
 // Tukar nama fail ini jika fail .mind gabungan Isya bernama lain (contohnya './assets/targets/targets.mind')
 const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 
+// +Math.PI / 2 stands +Y up perpendicular to the MindAR marker XY plane; use -Math.PI / 2 if inverted
+const STAND_UP_ROTATION_X = Math.PI / 2;
+
 let mindarThree = null;
 let activeSceneModule = null;
 let isStarting = false;
@@ -124,6 +127,7 @@ async function startAR(event) {
           celebrateAudioPath: './assets/audio/celebrate.mp3',
         });
         if (activeSceneModule?.group) {
+          activeSceneModule.group.rotation.x = STAND_UP_ROTATION_X;
           anchor.group.add(activeSceneModule.group);
           sceneLoaded = true;
         }
@@ -139,6 +143,7 @@ async function startAR(event) {
         (gltf) => {
           gltf.scene.scale.set(1.8, 1.8, 1.8);
           gltf.scene.position.set(0, 0, 0.1);
+          gltf.scene.rotation.x = STAND_UP_ROTATION_X;
           anchor.group.add(gltf.scene);
         },
         undefined,
@@ -204,3 +209,4 @@ document.addEventListener('request-ar-start', (e) => {
   console.log('[AR Debug] Event request-ar-start diterima:', e?.detail);
   startAR(e);
 });
+```
