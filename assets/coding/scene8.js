@@ -2,6 +2,34 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
+// White ring used for the "tap here" hint and the tap ripple (same as Scenes 1 to 3)
+function createRingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// Text of the "tap here" message. Murut is left for you to add (until then BM is shown):
+// setupScene8({ hintText: { murut: '...' } })
+const DEFAULT_HINT_TEXT = {
+  eng: 'Click to summon lightning!',
+  bm: 'Klik untuk memanggil petir!'
+};
+
 // Low-poly storm cloud (same style as the clouds in Scene 1)
 function createStormCloud(scaleFactor = 1, color = 0x4c3a73) {
   const cluster = new THREE.Group();
@@ -46,7 +74,7 @@ function createTreeSet(positions, baseY, scale) {
     color: 0xffffff,
     roughness: 0.95,
     flatShading: true,
-    emissive: 0xa78bfa, // lights up purple during lightning
+    emissive: 0xa78bfa,
     emissiveIntensity: 0
   });
 
@@ -56,7 +84,6 @@ function createTreeSet(positions, baseY, scale) {
   const top = new THREE.InstancedMesh(topGeo, leafMat, count);
   [trunk, low, top].forEach((m) => { m.frustumCulled = false; });
 
-  // Darker greens than Scene 1 to suit the storm
   const palette = ['#2f5d3a', '#376b43', '#2b5233', '#3d6b4b'].map((c) => new THREE.Color(c));
   const data = positions.map(([x, z, s = 1], i) => {
     const c = palette[i % palette.length];
@@ -66,7 +93,6 @@ function createTreeSet(positions, baseY, scale) {
   });
 
   const dummy = new THREE.Object3D();
-  // `wind` is how strongly the trees sway (1 = gentle, higher = stormy)
   function apply(t, wind = 1) {
     data.forEach((tr, i) => {
       dummy.position.set(tr.x, tr.y, tr.z);
@@ -99,16 +125,21 @@ export function setupScene8(options = {}) {
     thunderAudioPath = './assets/audio/thunder.mp3',
     thunderVolume = 0.8,
     rainCount = 600,
-    // Trees along the edge of the plane (same numbers as Scene 1 = same arrangement)
     treeCount = 14,
-    treePositions = null, // optional manual list of [x, z, scale]; null = automatic edge placement
-    treeEdgeMargin = 0.08, // distance from the edge, as a fraction of the plane size
-    treeClearance = 0.1, // keep trees this far from houses and other objects
+    treePositions = null,
+    treeEdgeMargin = 0.08,
+    treeClearance = 0.1,
     treeSeed = 7,
-    treeBaseY = 0.3, // fallback height if the ground cannot be found
+    treeBaseY = 0.3,
     treeScale = 1,
-    isRiverColor = null, // (r, g, b) => true for river pixels; the default knows blue and red water
-    flashIntensity = 1, // 0 to 1: lower it for gentler lightning
+    isRiverColor = null,
+    flashIntensity = 1,
+    showHint = true,
+    hintColor = 0xe9d5ff,
+    hintSize = 0.6,
+    hintReappearAfter = 0,
+    showHintMessage = true,
+    hintText = {},
     onAudioStateChange = null,
     onLightningFlash = null
   } = options;
@@ -116,14 +147,11 @@ export function setupScene8(options = {}) {
   let disposed = false;
 
   const group = new THREE.Group();
-  // Everything lives inside `world` so the shake never moves the position
-  // that your page gave to `group`.
   const world = new THREE.Group();
   group.add(world);
 
-  // Area covered by rain, clouds and bolts (fitted to the model once it loads)
-  const area = { minX: -0.75, maxX: 0.75, minZ: -0.75, maxZ: 0.75, minY: 0.05, maxY: 1.9 };
-  const emissiveMats = []; // model materials that get brighter during a flash
+  const area = { minX: -0.75, maxX: 0.75, minZ: -0.75, maxZ: 0.75, minY: 0.05, maxY: 1.9, size: 1.5 };
+  const emissiveMats = [];
 
   /* ---------- 1. Load the Scene 8 environment ---------- */
 
@@ -142,8 +170,6 @@ export function setupScene8(options = {}) {
       fitToModel(gltf.scene);
       buildTrees(analyseModel(gltf.scene));
 
-      // Models exported from Blender often use only an emissive texture, which
-      // lights do not affect, so the flash brightens those materials directly.
       const seen = new Set();
       gltf.scene.traverse((o) => {
         const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
@@ -176,7 +202,7 @@ export function setupScene8(options = {}) {
 
   const heads = new Float32Array(rainCount * 3);
   const speeds = new Float32Array(rainCount);
-  const rainPositions = new Float32Array(rainCount * 6); // head + tail per drop
+  const rainPositions = new Float32Array(rainCount * 6);
 
   function spawnDrop(i, randomHeight) {
     heads[i * 3] = area.minX + Math.random() * (area.maxX - area.minX);
@@ -205,7 +231,7 @@ export function setupScene8(options = {}) {
   });
 
   const rain = new THREE.LineSegments(rainGeo, rainMat);
-  rain.frustumCulled = false; // positions change every frame
+  rain.frustumCulled = false;
   world.add(rain);
 
   /* ---------- 4. Dark storm clouds ---------- */
@@ -229,7 +255,6 @@ export function setupScene8(options = {}) {
     });
   }
 
-  // Fit rain, clouds and bolts to the size of the loaded model
   function fitToModel(root) {
     group.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root);
@@ -242,6 +267,7 @@ export function setupScene8(options = {}) {
     area.maxZ = Math.max(min.z, max.z);
     area.minY = Math.min(min.y, max.y) + 0.05;
     area.maxY = Math.max(min.y, max.y) + 0.9;
+    area.size = Math.max(0.2, Math.max(area.maxX - area.minX, area.maxZ - area.minZ));
     flashPointLight.position.set(
       (area.minX + area.maxX) / 2,
       area.maxY - 0.3,
@@ -251,6 +277,112 @@ export function setupScene8(options = {}) {
     placeClouds();
   }
   placeClouds();
+
+  /* ---------- "Tap" hint: a ring around the middle storm cloud, and a message ---------- */
+
+  const ringTex = createRingTexture();
+  const hintMat = new THREE.SpriteMaterial({
+    map: ringTex,
+    color: new THREE.Color(hintColor),
+    transparent: true,
+    depthTest: false,
+    depthWrite: false
+  });
+  const hintSprite = new THREE.Sprite(hintMat);
+  hintSprite.renderOrder = 10;
+  hintSprite.visible = showHint;
+  world.add(hintSprite);
+
+  const rippleMat = new THREE.SpriteMaterial({
+    map: ringTex,
+    color: new THREE.Color(hintColor),
+    transparent: true,
+    depthTest: false,
+    depthWrite: false
+  });
+  const rippleSprite = new THREE.Sprite(rippleMat);
+  rippleSprite.renderOrder = 11;
+  rippleSprite.visible = false;
+  world.add(rippleSprite);
+
+  const hintCloud = clouds[2].mesh;
+  let hintVisible = showHint;
+  let rippleT = -1;
+  let lastTapAt = 0;
+  let nowTime = 0;
+
+  function markInteracted() {
+    hintVisible = false;
+    lastTapAt = nowTime;
+    if (showHint) {
+      rippleT = 0;
+      rippleSprite.visible = true;
+    }
+  }
+
+  const hintMessages = { ...DEFAULT_HINT_TEXT, ...hintText };
+  let hintBox = null;
+  let hintBoxShown = false;
+  let hintBoxLang = '';
+
+  function ensureHintBox() {
+    if (!showHintMessage || typeof document === 'undefined') return null;
+    if (hintBox) return hintBox;
+    hintBox = document.createElement('div');
+    Object.assign(hintBox.style, {
+      position: 'fixed',
+      left: '50%',
+      bottom: '18px',
+      transform: 'translateX(-50%)',
+      maxWidth: 'min(92vw, 420px)',
+      background: 'rgba(15, 23, 42, 0.94)',
+      color: '#ffffff',
+      padding: '10px 18px',
+      borderRadius: '999px',
+      border: '2px solid #c084fc',
+      fontFamily: 'sans-serif',
+      fontSize: '15px',
+      fontWeight: 'bold',
+      lineHeight: '1.3',
+      textAlign: 'center',
+      zIndex: '30',
+      display: 'none',
+      opacity: '0',
+      transition: 'opacity 0.3s',
+      pointerEvents: 'none',
+      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
+    });
+    document.body.appendChild(hintBox);
+    return hintBox;
+  }
+
+  function renderHint() {
+    const box = ensureHintBox();
+    if (!box) return;
+    const lang = typeof currentLang === 'string' ? currentLang : initialLang;
+    if (hintVisible !== hintBoxShown || lang !== hintBoxLang) {
+      hintBoxShown = hintVisible;
+      hintBoxLang = lang;
+      box.textContent = hintMessages[lang] || hintMessages.bm || hintMessages.eng || '';
+      if (hintVisible) {
+        box.style.display = 'block';
+        setTimeout(() => {
+          if (hintBox && hintBoxShown) hintBox.style.opacity = '1';
+        }, 20);
+      } else {
+        box.style.opacity = '0';
+        setTimeout(() => {
+          if (hintBox && !hintBoxShown) hintBox.style.display = 'none';
+        }, 320);
+      }
+    }
+  }
+
+  function setHintVisible(visible = true) {
+    hintVisible = !!visible;
+    hintSprite.visible = hintVisible;
+    renderHint();
+  }
 
   /* ---------- Trees (placed along the edge of the plane) ---------- */
 
@@ -267,12 +399,11 @@ export function setupScene8(options = {}) {
 
   function defaultRiverColor(r, g, b) {
     const blue = b > r + 30 && b >= g - 5;
-    const red = r > 90 && r > g * 1.6 && r > b * 1.4; // the cursed red river
+    const red = r > 90 && r > g * 1.6 && r > b * 1.4;
     return blue || red;
   }
   const riverTest = isRiverColor || defaultRiverColor;
 
-  // True when the surface at a ray hit is the river
   function isWaterHit(hit) {
     const obj = hit.object;
     const name = (obj.name || '').toLowerCase();
@@ -282,7 +413,6 @@ export function setupScene8(options = {}) {
     if (Array.isArray(mat)) mat = mat[0];
     if (!mat) return false;
 
-    // Models exported from Blender often keep the picture in the emissive slot
     const map = mat.map || mat.emissiveMap;
     if (map && map.image && hit.uv && pixelCtx) {
       try {
@@ -307,7 +437,6 @@ export function setupScene8(options = {}) {
     return false;
   }
 
-  // Same arrangement every time for the same seed
   function seededRandom(seed) {
     let s = seed >>> 0;
     return () => {
@@ -316,7 +445,6 @@ export function setupScene8(options = {}) {
     };
   }
 
-  // World box -> the scene's own coordinates
   function toLocalBox(box) {
     const a = world.worldToLocal(box.min.clone());
     const b = world.worldToLocal(box.max.clone());
@@ -330,8 +458,6 @@ export function setupScene8(options = {}) {
     };
   }
 
-  // Splits the model into the ground (largest footprint), water objects, and
-  // everything else standing on it (houses, props)
   function analyseModel(root) {
     world.updateMatrixWorld(true);
     let children = root.children.slice();
@@ -364,7 +490,6 @@ export function setupScene8(options = {}) {
     return { ground: items[0].obj, groundLocal: items[0].local, obstacles: items.slice(1), waterObjs };
   }
 
-  // Runs once after the model has loaded
   function buildTrees(parts) {
     if (disposed || treeSet) return;
 
@@ -387,7 +512,6 @@ export function setupScene8(options = {}) {
       return { hit, onWater };
     }
 
-    // Typical ground height, so a lowered river bed or bank can be spotted
     const heights = [];
     for (let i = 0; i < 12; i++) {
       for (let j = 0; j < 12; j++) {
@@ -402,13 +526,11 @@ export function setupScene8(options = {}) {
     const groundRef = heights.length ? heights[Math.floor(heights.length / 2)] : treeBaseY;
     const dip = 0.011 * Math.max(w, d);
 
-    // River, river bank, or nothing under this point
     function isBad(c) {
       if (!c.hit || c.onWater || isWaterHit(c.hit)) return true;
       return world.worldToLocal(c.hit.point.clone()).y < groundRef - dip;
     }
 
-    // Returns the ground height if a tree fits here, otherwise null
     function spotHeight(x, z) {
       for (const r of rects) {
         if (
@@ -417,13 +539,12 @@ export function setupScene8(options = {}) {
           z >= r.minZ - treeClearance &&
           z <= r.maxZ + treeClearance
         ) {
-          return null; // too close to a house or prop
+          return null;
         }
       }
       const centre = castAt(x, z);
       if (isBad(centre)) return null;
 
-      // Also check around the tree so it does not hang over the river bank
       const radius = 0.06 * treeScale;
       for (let k = 0; k < 8; k++) {
         const a = (k * Math.PI) / 4;
@@ -436,14 +557,12 @@ export function setupScene8(options = {}) {
     const spots = [];
 
     if (Array.isArray(treePositions)) {
-      // Manual positions [x, z, scale]
       treePositions.forEach(([x, z, s = 1]) => {
         const c = castAt(x, z);
         const y = c.hit ? world.worldToLocal(c.hit.point.clone()).y : treeBaseY;
         spots.push({ x, z, s, y });
       });
     } else {
-      // Walk around a rectangle just inside the edge of the plane
       const inset = Math.min(w, d) * treeEdgeMargin;
       const x0 = gl.minX + inset;
       const x1 = gl.maxX - inset;
@@ -462,7 +581,6 @@ export function setupScene8(options = {}) {
         return [x0, z1 - (t - 2 * rw - rd)];
       };
 
-      // If a spot is blocked (river, house), slide along the edge to find a free one
       const offsets = [0, 0.35, -0.35, 0.7, -0.7];
       for (let i = 0; i < treeCount; i++) {
         const s = 0.8 + rand() * 0.45;
@@ -504,7 +622,6 @@ export function setupScene8(options = {}) {
     depthWrite: false
   });
 
-  // Three slightly offset copies look thicker than one 1-pixel line
   const boltGroup = new THREE.Group();
   [[0, 0], [0.004, 0], [0, 0.004]].forEach(([ox, oz]) => {
     const line = new THREE.Line(boltGeo, boltMat);
@@ -532,7 +649,7 @@ export function setupScene8(options = {}) {
   /* ---------- 6. Thunder sound ---------- */
 
   let audioCtx = null;
-  let thunderFileData = null; // bytes of thunder.mp3, if the file exists
+  let thunderFileData = null;
   let thunderBuffer = null;
   let thunderBufferPromise = null;
   let synthBuffer = null;
@@ -546,7 +663,6 @@ export function setupScene8(options = {}) {
       .catch(() => {});
   }
 
-  // Must be called from a tap so the browser allows sound
   function getAudioContext() {
     if (disposed) return null;
     if (!audioCtx) {
@@ -573,7 +689,6 @@ export function setupScene8(options = {}) {
     return thunderBuffer;
   }
 
-  // Used when thunder.mp3 is missing: a short crack followed by a low rumble
   function createSyntheticThunder(ctx) {
     const seconds = 3;
     const rate = ctx.sampleRate;
@@ -602,7 +717,7 @@ export function setupScene8(options = {}) {
     if (disposed) return;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    src.playbackRate.value = 0.92 + Math.random() * 0.16; // each rumble sounds a little different
+    src.playbackRate.value = 0.92 + Math.random() * 0.16;
     const gain = ctx.createGain();
     gain.gain.value = volume;
     src.connect(gain);
@@ -612,9 +727,6 @@ export function setupScene8(options = {}) {
 
   /* ---------- 7. Lightning, shake and storm state ---------- */
 
-  // Two quick peaks, then a fade. It never flickers faster than that, and a
-  // new flash is not allowed for 1.2 s, so there are never more than 3 flashes
-  // per second (the safe limit for people sensitive to flashing light).
   const flashDuration = 0.9;
   const flashCooldownMs = 1200;
   const flashTint = new THREE.Color(0xe9d5ff);
@@ -651,6 +763,7 @@ export function setupScene8(options = {}) {
 
   function triggerThunderstorm() {
     if (disposed) return;
+    markInteracted();
     const now = performance.now();
     const flashAllowed = now - lastFlashMs > flashCooldownMs;
 
@@ -662,11 +775,9 @@ export function setupScene8(options = {}) {
       generateBolt();
     }
 
-    // The rumble arrives a moment after the flash, like real thunder
     playThunder(0.2 + Math.random() * 0.2, flashAllowed ? thunderVolume : thunderVolume * 0.5);
   }
 
-  // Call this from your tap handler (tapping anywhere starts the thunderstorm)
   function handlePointerTap() {
     triggerThunderstorm();
     return true;
@@ -703,6 +814,7 @@ export function setupScene8(options = {}) {
     if (!audioFiles[lang]) return;
     const wasPlaying = !narrationAudio.paused;
     currentLang = lang;
+    renderHint();
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -734,6 +846,11 @@ export function setupScene8(options = {}) {
     notifyAudioState('stopped');
   }
 
+  function stopAllAudio() {
+    stopNarration();
+    setHintVisible(false);
+  }
+
   /* ---------- 9. Frame-by-frame update ---------- */
 
   let prevElapsed = 0;
@@ -742,12 +859,14 @@ export function setupScene8(options = {}) {
     const delta = Math.min(Math.max(elapsedTime - prevElapsed, 0), 0.05);
     prevElapsed = elapsedTime;
 
+    nowTime = elapsedTime;
+    const unit = area.size / 1.8;
+
     if (stormBoostTimer > 0) {
       stormBoostTimer = Math.max(0, stormBoostTimer - delta);
     }
     const gust = stormBoostTimer > 0 ? 1.55 : 1.0;
 
-    // Rain streaks, pushed by a slight storm wind
     const vx = -0.16 * gust;
     const vy = -1.75 * gust;
     const vz = 0.07 * gust;
@@ -777,13 +896,42 @@ export function setupScene8(options = {}) {
     }
     rainAttr.needsUpdate = true;
 
-    // Storm clouds drift and bob slowly
     clouds.forEach((c) => {
       c.mesh.position.x = c.baseX + Math.sin(elapsedTime * 0.15 + c.phase) * 0.12;
       c.mesh.position.y = c.baseY + Math.sin(elapsedTime * 0.6 + c.phase) * 0.012;
     });
 
-    // Lightning flash
+    if (
+      hintReappearAfter > 0 &&
+      !hintVisible &&
+      flashT < 0 &&
+      lastTapAt > 0 &&
+      elapsedTime - lastTapAt > hintReappearAfter
+    ) {
+      hintVisible = true;
+    }
+    hintSprite.visible = hintVisible;
+    renderHint();
+    if (hintVisible) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3);
+      const sz = hintSize * unit * (0.85 + 0.25 * pulse);
+      hintSprite.scale.set(sz, sz, 1);
+      hintSprite.position.copy(hintCloud.position);
+      hintMat.opacity = 0.5 + 0.4 * pulse;
+    }
+    if (rippleT >= 0) {
+      rippleT += delta;
+      const p = Math.min(1, rippleT / 0.6);
+      const sz = hintSize * unit * (0.8 + 1.8 * p);
+      rippleSprite.scale.set(sz, sz, 1);
+      rippleSprite.position.copy(hintCloud.position);
+      rippleMat.opacity = (1 - p) * 0.8;
+      if (p >= 1) {
+        rippleT = -1;
+        rippleSprite.visible = false;
+      }
+    }
+
     if (flashT >= 0) {
       flashT += delta;
       if (flashT >= flashDuration) {
@@ -794,10 +942,8 @@ export function setupScene8(options = {}) {
       }
     }
 
-    // Trees bend in the wind, more during a gust
     if (treeSet) treeSet.apply(elapsedTime, stormBoostTimer > 0 ? 2.6 : 1.4);
 
-    // Light shake of the whole scene
     if (shakeT >= 0) {
       shakeT += delta;
       const p = shakeT / shakeDuration;
@@ -821,12 +967,17 @@ export function setupScene8(options = {}) {
     if (disposed) return;
     disposed = true;
 
+    if (hintBox) {
+      hintBox.remove();
+      hintBox = null;
+    }
+    hintBoxShown = false;
+
     narrationAudio.pause();
     narrationAudio.removeAttribute('src');
     narrationAudio.load();
     if (audioCtx && audioCtx.close) audioCtx.close().catch(() => {});
 
-    // Put the model's materials back the way they were
     emissiveMats.forEach((em) => {
       em.mat.emissiveIntensity = em.intensity;
       em.mat.emissive.copy(em.color);
@@ -854,7 +1005,8 @@ export function setupScene8(options = {}) {
     triggerThunderstorm,
     handlePointerTap,
     dispose,
-    stopAllAudio: stopNarration,
+    setHintVisible,
+    stopAllAudio,
     audioController: {
       setLanguage,
       playNarration,
