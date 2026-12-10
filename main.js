@@ -209,7 +209,3 @@ document.addEventListener('request-ar-start', (e) => {
   console.log('[AR Debug] Event request-ar-start diterima:', e?.detail);
   startAR(e);
 });
-```
-
-### Video References
-* Search YouTube for `"MindAR image tracking Three.js model orientation rotation"` or `"Three.js coordinate system Y up vs Z up"` for visual demonstrations of marker-aligned transforms.
