@@ -1481,3 +1481,51 @@ body.ar-scan-page {
 body.ar-scan-page > div[style*="bottom: 18px"] {
   bottom: 116px;
 }
+
+#story-caption-card {
+      margin-bottom: 12px;
+    }
+
+    .timeline-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+.ar-top-bar {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.ar-top-bar > * {
+  pointer-events: auto;
+}
+
+.ar-left-controls,
+.ar-right-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Turunkan deretan ikon tepi kiri supaya jauh dari kotak "• Halakan kamera..." */
+.ar-hud-overlay [class*="left"],
+.ar-hud-overlay [class*="rail"] {
+  margin-top: 64px !important;
+}
+
+/* Atau jika ikon tepi kiri menggunakan kedudukan fixed / absolute secara individu */
+.ar-hud-overlay > button,
+.ar-hud-overlay > a:not(.ar-back-circle) {
+  margin-top: 64px !important;
+}
