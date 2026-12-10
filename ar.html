@@ -18,7 +18,6 @@
     }
   </script>
   <style>
-
     #ar-container,
     .ar-camera-stage {
       position: relative;
@@ -40,65 +39,99 @@
     .ar-hud-overlay select {
       pointer-events: auto !important;
     }
-    
-    .ar-hud-overlay {
-      pointer-events: none;
-    }
 
-    .ar-hud-overlay a,
-    .ar-hud-overlay button,
-    .ar-hud-overlay select {
-      pointer-events: auto;
-    }
-
-    /* Bar atas: bersih tanpa pemilih halaman di kiri atas */
+    /* Bar atas diasingkan di bahagian atas dan diberi ruang kiri untuk butang tepi */
     .ar-hud-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+      position: fixed !important;
+      top: 14px !important;
+      left: 14px !important;
+      right: 14px !important;
+      z-index: 30 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      gap: 10px !important;
+      flex-wrap: wrap !important;
     }
 
     .ar-back-circle {
-      background: rgba(18, 18, 22, 0.85) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      width: 38px !important;
+      height: 38px !important;
+      padding: 0 !important;
+      line-height: 1 !important;
+      border-radius: 13px !important;
+      background: linear-gradient(145deg, rgba(32, 16, 18, 0.94), rgba(14, 12, 14, 0.96)) !important;
       color: #fbbf24 !important;
-      border: 1.5px solid rgba(251, 191, 36, 0.55) !important;
+      border: 1.5px solid rgba(251, 191, 36, 0.65) !important;
+      box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.22), 0 6px 18px rgba(0, 0, 0, 0.55) !important;
+      transition: transform 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+
+    .ar-back-circle:hover {
+      transform: translateY(-1px);
+      border-color: #fde68a !important;
     }
 
     .ar-hint-pill {
-      background: rgba(18, 18, 22, 0.85) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 6px;
+      margin-left: 14px !important;
+      margin-right: auto !important;
+      padding: 8px 16px !important;
+      border-radius: 14px !important;
+      background: linear-gradient(145deg, rgba(34, 15, 17, 0.94), rgba(15, 12, 14, 0.96)) !important;
       color: #fef3c7 !important;
-      border: 1px solid rgba(251, 191, 36, 0.4) !important;
+      border: 1.5px solid rgba(251, 191, 36, 0.55) !important;
+      box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.18), 0 6px 20px rgba(0, 0, 0, 0.5) !important;
     }
 
     .ar-top-controls {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
+      margin-left: auto;
     }
 
     .ar-start-crimson-btn {
-      background: linear-gradient(135deg, #dc2626, #991b1b) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      border-radius: 13px !important;
+      padding: 8px 15px !important;
+      background: linear-gradient(135deg, #dc2626, #7f1d1d) !important;
       color: #fffbeb !important;
       border: 1.5px solid #fbbf24 !important;
       font-weight: 700 !important;
-      box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 18px rgba(220, 38, 38, 0.42) !important;
+      transition: transform 0.16s ease, box-shadow 0.2s ease !important;
     }
 
     .ar-start-crimson-btn:hover {
-      background: linear-gradient(135deg, #ef4444, #b91c1c) !important;
+      transform: translateY(-1px);
+      background: linear-gradient(135deg, #ef4444, #991b1b) !important;
     }
 
     .ar-3d-gold-link {
-      background: linear-gradient(135deg, #f59e0b, #d97706) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      border-radius: 13px !important;
+      padding: 8px 15px !important;
+      background: linear-gradient(135deg, #fbbf24, #b45309) !important;
       color: #14110f !important;
-      border: 1.5px solid #fde68a !important;
+      border: 1.5px solid #fef08a !important;
       font-weight: 700 !important;
-      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 18px rgba(245, 158, 11, 0.42) !important;
+      transition: transform 0.16s ease, box-shadow 0.2s ease !important;
     }
 
     .ar-3d-gold-link:hover {
-      background: linear-gradient(135deg, #fbbf24, #f59e0b) !important;
+      transform: translateY(-1px);
+      background: linear-gradient(135deg, #fcd34d, #d97706) !important;
     }
 
     /* Bar kawalan halaman 1-12 di bahagian bawah */
@@ -121,64 +154,112 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: rgba(15, 15, 18, 0.9) !important;
-      border: 1.5px solid rgba(251, 191, 36, 0.55) !important;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+      padding: 7px 14px;
+      border-radius: 18px !important;
+      background: linear-gradient(145deg, rgba(30, 15, 17, 0.95), rgba(14, 12, 14, 0.97)) !important;
+      border: 1.5px solid rgba(251, 191, 36, 0.65) !important;
+      box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.2), 0 10px 26px rgba(0, 0, 0, 0.6) !important;
     }
 
     .ar-page-step-btn {
-      width: 30px;
-      height: 30px;
-      border-radius: 999px;
-      border: 1px solid rgba(251, 191, 36, 0.5) !important;
-      background: rgba(220, 38, 38, 0.25) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      width: 32px;
+      height: 32px;
+      padding: 0 !important;
+      line-height: 1 !important;
+      border-radius: 10px !important;
+      border: 1px solid rgba(251, 191, 36, 0.55) !important;
+      background: linear-gradient(145deg, rgba(153, 27, 27, 0.45), rgba(30, 16, 18, 0.9)) !important;
       color: #fbbf24 !important;
       font-weight: 700;
       cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.16);
+      transition: transform 0.14s ease, background 0.2s ease !important;
+    }
+
+    .ar-page-step-btn:hover {
+      transform: translateY(-1px);
+      background: linear-gradient(135deg, #dc2626, #7f1d1d) !important;
+      color: #fffbeb !important;
     }
 
     .ar-scene-pill-select {
-      background: #1c1917 !important;
+      background: linear-gradient(145deg, #241618, #161214) !important;
       color: #fde68a !important;
-      border: 1px solid #f59e0b !important;
-      border-radius: 999px;
-      padding: 5px 12px;
+      border: 1.5px solid rgba(245, 158, 11, 0.75) !important;
+      border-radius: 11px !important;
+      padding: 6px 14px;
       font-weight: 600;
+      box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.15);
     }
 
     .ar-go-scene-btn {
-      background: linear-gradient(135deg, #dc2626, #991b1b) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      background: linear-gradient(135deg, #dc2626, #7f1d1d) !important;
       color: #fffbeb !important;
-      border: 1px solid #fbbf24 !important;
-      border-radius: 999px;
-      padding: 6px 12px;
+      border: 1.5px solid #fbbf24 !important;
+      border-radius: 11px !important;
+      padding: 6px 14px;
       font-size: 0.82rem;
       font-weight: 700;
       cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 12px rgba(220, 38, 38, 0.35);
+      transition: transform 0.14s ease, box-shadow 0.2s ease !important;
+    }
+
+    .ar-go-scene-btn:hover {
+      transform: translateY(-1px);
+      background: linear-gradient(135deg, #ef4444, #991b1b) !important;
     }
 
     .ar-bottom-range-pill {
       position: static !important;
       transform: none !important;
-      background: rgba(15, 15, 18, 0.85) !important;
-      color: #fbbf24 !important;
-      border: 1px solid rgba(220, 38, 38, 0.55) !important;
-    }
-
-    /* Butang tepi kanan: tema merah & emas */
-    .ar-right-rail .ar-rail-btn {
-      background: rgba(18, 18, 22, 0.88) !important;
+      padding: 6px 14px !important;
+      border-radius: 12px !important;
+      background: linear-gradient(145deg, rgba(30, 15, 17, 0.92), rgba(14, 12, 14, 0.95)) !important;
       color: #fbbf24 !important;
       border: 1.5px solid rgba(251, 191, 36, 0.5) !important;
+      box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.14), 0 6px 16px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    /* Butang tepi kanan: diturunkan ke bawah bar atas supaya tidak bertindih */
+    .ar-right-rail {
+      top: 74px !important;
+      bottom: auto !important;
+      transform: none !important;
+      z-index: 22 !important;
+      gap: 10px !important;
+    }
+
+    .ar-right-rail .ar-rail-btn {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 0 !important;
+      line-height: 1 !important;
+      border-radius: 14px !important;
+      background: linear-gradient(145deg, rgba(32, 16, 18, 0.94), rgba(15, 12, 14, 0.96)) !important;
+      color: #fbbf24 !important;
+      border: 1.5px solid rgba(251, 191, 36, 0.6) !important;
+      box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.2), 0 6px 16px rgba(0, 0, 0, 0.5) !important;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+    }
+
+    .ar-right-rail .ar-rail-btn:hover {
+      transform: translateY(-1px);
+      border-color: #fde68a !important;
     }
 
     .ar-right-rail .ar-rail-btn.is-interact-active {
-      background: linear-gradient(135deg, #dc2626, #b91c1c) !important;
+      background: linear-gradient(135deg, #dc2626, #991b1b) !important;
       color: #fffbeb !important;
       border-color: #fbbf24 !important;
-      box-shadow: 0 0 16px rgba(239, 68, 68, 0.55) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 0 18px rgba(239, 68, 68, 0.6) !important;
     }
 
     /* Panel atas dalam halaman */
@@ -187,6 +268,8 @@
       background: linear-gradient(135deg, #dc2626, #991b1b) !important;
       border-color: #fbbf24 !important;
       color: #fffbeb !important;
+      border-radius: 10px !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 12px rgba(220, 38, 38, 0.35) !important;
     }
   </style>
 </head>
@@ -314,6 +397,17 @@
       2: 'Unggun & Tarian (Scene 2)',
     };
 
+    let isMuted = false;
+
+    const syncMuteState = () => {
+      document.querySelectorAll('audio').forEach((el) => {
+        el.muted = isMuted;
+      });
+      if (hudMuteBtn) {
+        hudMuteBtn.textContent = isMuted ? '🔇' : '🔊';
+      }
+    };
+
     const triggerArStart = () => {
       const sceneNumber = Number(sceneSelect.value);
       hudStatusEl.textContent = `• Mengaktifkan Scene ${sceneNumber}...`;
@@ -342,6 +436,8 @@
         interactBtn.textContent = num === 2 ? '🔥' : '✦';
         interactBtn.classList.toggle('is-interact-active', num === 2);
       }
+
+      syncMuteState();
 
       if (autoStart) {
         triggerArStart();
@@ -379,13 +475,9 @@
       document.dispatchEvent(new CustomEvent('request-scene-interact'));
     });
 
-    let isMuted = false;
     hudMuteBtn.addEventListener('click', () => {
       isMuted = !isMuted;
-      document.querySelectorAll('audio').forEach((el) => {
-        el.muted = isMuted;
-      });
-      hudMuteBtn.textContent = isMuted ? '🔇' : '🔊';
+      syncMuteState();
     });
 
     if (statusSourceEl) {
