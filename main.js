@@ -209,4 +209,3 @@ document.addEventListener('request-ar-start', (e) => {
   console.log('[AR Debug] Event request-ar-start diterima:', e?.detail);
   startAR(e);
 });
-```
