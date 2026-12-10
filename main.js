@@ -12,10 +12,44 @@ const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 // +Math.PI / 2 stands +Y up perpendicular to the MindAR marker XY plane; use -Math.PI / 2 if inverted
 const STAND_UP_ROTATION_X = Math.PI / 2;
 
+// Lower this number (e.g. 0.45 - 0.65) to make the model appear smaller on the marker
+const MODEL_SCALE = 0.6;
+
 let mindarThree = null;
 let activeSceneModule = null;
 let isStarting = false;
 let cleanupPointerListener = null;
+
+// Visual damping only (does not fix poor marker contrast, glare, or tracking loss)
+const smoothedPos = new THREE.Vector3();
+const smoothedQuat = new THREE.Quaternion();
+const smoothedScale = new THREE.Vector3(1, 1, 1);
+let hasSmoothedOnce = false;
+
+function resetAnchorSmoothing() {
+  hasSmoothedOnce = false;
+}
+
+function smoothAnchorGroup(anchorGroup, alpha = 0.25) {
+  if (!anchorGroup || !anchorGroup.visible) {
+    hasSmoothedOnce = false;
+    return;
+  }
+  if (!hasSmoothedOnce) {
+    smoothedPos.copy(anchorGroup.position);
+    smoothedQuat.copy(anchorGroup.quaternion);
+    smoothedScale.copy(anchorGroup.scale);
+    hasSmoothedOnce = true;
+    return;
+  }
+  smoothedPos.lerp(anchorGroup.position, alpha);
+  smoothedQuat.slerp(anchorGroup.quaternion, alpha);
+  smoothedScale.lerp(anchorGroup.scale, alpha);
+
+  anchorGroup.position.copy(smoothedPos);
+  anchorGroup.quaternion.copy(smoothedQuat);
+  anchorGroup.scale.copy(smoothedScale);
+}
 
 function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
@@ -46,6 +80,8 @@ function clearContainerVisuals({ removeMindarUI = true } = {}) {
 }
 
 async function stopCurrentAR() {
+  resetAnchorSmoothing();
+
   if (cleanupPointerListener) {
     cleanupPointerListener();
     cleanupPointerListener = null;
@@ -128,6 +164,7 @@ async function startAR(event) {
         });
         if (activeSceneModule?.group) {
           activeSceneModule.group.rotation.x = STAND_UP_ROTATION_X;
+          activeSceneModule.group.scale.setScalar(MODEL_SCALE);
           anchor.group.add(activeSceneModule.group);
           sceneLoaded = true;
         }
@@ -141,7 +178,7 @@ async function startAR(event) {
       loader.load(
         modelPath,
         (gltf) => {
-          gltf.scene.scale.set(1.8, 1.8, 1.8);
+          gltf.scene.scale.setScalar(MODEL_SCALE);
           gltf.scene.position.set(0, 0, 0.1);
           gltf.scene.rotation.x = STAND_UP_ROTATION_X;
           anchor.group.add(gltf.scene);
@@ -174,10 +211,12 @@ async function startAR(event) {
     };
 
     anchor.onTargetFound = () => {
+      resetAnchorSmoothing();
       setStatus(`Penanda Scene ${sceneNumber} dikesan! Model AR aktif.`);
     };
 
     anchor.onTargetLost = () => {
+      resetAnchorSmoothing();
       setStatus(`Halakan kamera ke penanda Scene ${sceneNumber}...`);
     };
 
@@ -194,6 +233,7 @@ async function startAR(event) {
       if (activeSceneModule && typeof activeSceneModule.update === 'function') {
         activeSceneModule.update(elapsed);
       }
+      smoothAnchorGroup(anchor.group, 0.25);
       renderer.render(scene, camera);
     });
   } catch (error) {
@@ -209,3 +249,7 @@ document.addEventListener('request-ar-start', (e) => {
   console.log('[AR Debug] Event request-ar-start diterima:', e?.detail);
   startAR(e);
 });
+```
+
+### Video References
+* Search YouTube for `"MindAR image tracking stability target image features"` or `"Three.js Object3D scale setScalar"` for visual guides on marker quality and model sizing.
