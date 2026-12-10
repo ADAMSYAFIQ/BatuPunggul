@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MindARThree } from 'mindar-image-three';
 
 const container = document.getElementById('ar-container');
@@ -8,9 +7,14 @@ const statusEl = document.getElementById('ar-status');
 const sceneSelect = document.getElementById('ar-scene-select');
 
 const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
-const MODEL_ROTATION_X = Math.PI / 2;
-const MODEL_OFFSET = [0, 0, 0.01];
 
+// +Math.PI / 2 stands +Y up perpendicular to the MindAR marker XY plane; use -Math.PI / 2 if inverted
+const STAND_UP_ROTATION_X = Math.PI / 2;
+
+// Smaller scale (closer to tutorial's compact proportions) prevents top-heavy wobble on an A5 marker
+const MODEL_SCALE = 0.3;
+
+// Maps UI/button codes to scene audioController keys ('bm', 'eng', 'murut')
 const SCENE_LANG_MAP = {
   BM: 'bm',
   bm: 'bm',
@@ -23,6 +27,14 @@ const SCENE_LANG_MAP = {
   murut: 'murut',
 };
 
+const AUDIO_BASE_FOLDER = './assets/audio/';
+const LANG_AUDIO_CONFIG = {
+  bm: { folder: 'malay', label: 'malay' },
+  eng: { folder: 'eng', label: 'eng' },
+  murut: { folder: 'murut', label: 'murut' },
+};
+const AUDIO_EXTENSIONS = ['mp3', 'mpeg'];
+
 let mindarThree = null;
 let activeSceneModule = null;
 let currentSceneLang = 'murut';
@@ -31,6 +43,13 @@ let cleanupPointerListener = null;
 
 function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
+}
+
+function getAudioCandidates(sceneNumber, langKey) {
+  const cfg = LANG_AUDIO_CONFIG[langKey] || LANG_AUDIO_CONFIG.murut;
+  return AUDIO_EXTENSIONS.map(
+    (ext) => `${AUDIO_BASE_FOLDER}${cfg.folder}/AR page ${sceneNumber} ${cfg.label}.${ext}`
+  );
 }
 
 export function setARLanguage(langInput, autoPlay = true) {
@@ -47,7 +66,8 @@ export function setARLanguage(langInput, autoPlay = true) {
 function clearContainerVisuals({ removeMindarUI = true } = {}) {
   if (container) {
     container.classList.remove('is-running');
-    container.querySelectorAll('canvas, video').forEach((node) => {
+    const leftoverInContainer = container.querySelectorAll('canvas, video');
+    leftoverInContainer.forEach((node) => {
       try {
         node.remove();
       } catch {}
@@ -55,13 +75,14 @@ function clearContainerVisuals({ removeMindarUI = true } = {}) {
   }
 
   if (removeMindarUI) {
-    document
-      .querySelectorAll('.mindar-ui-overlay, .mindar-ui-loading, .mindar-ui-scanning, [class*="mindar-ui"]')
-      .forEach((node) => {
-        try {
-          node.remove();
-        } catch {}
-      });
+    const leftoverMindarUI = document.querySelectorAll(
+      '.mindar-ui-overlay, .mindar-ui-loading, .mindar-ui-scanning, [class*="mindar-ui"]'
+    );
+    leftoverMindarUI.forEach((node) => {
+      try {
+        node.remove();
+      } catch {}
+    });
   }
 }
 
@@ -105,14 +126,6 @@ async function stopCurrentAR() {
   clearContainerVisuals({ removeMindarUI: true });
 }
 
-function createOrientedHolder(childObj) {
-  const holder = new THREE.Group();
-  holder.rotation.x = MODEL_ROTATION_X;
-  holder.position.set(MODEL_OFFSET[0], MODEL_OFFSET[1], MODEL_OFFSET[2]);
-  holder.add(childObj);
-  return holder;
-}
-
 async function startAR(event) {
   if (!container || isStarting) return;
   isStarting = true;
@@ -121,17 +134,24 @@ async function startAR(event) {
     currentSceneLang = SCENE_LANG_MAP[event.detail.lang] || currentSceneLang;
   }
 
-  const sceneNumber = Number(event?.detail?.sceneNumber || sceneSelect?.value || 1);
+  const sceneNumber = Number(
+    event?.detail?.sceneNumber || sceneSelect?.value || 1
+  );
   const targetIndex = Math.max(0, sceneNumber - 1);
+
+  console.log(`[AR Debug] startAR dipanggil untuk Scene ${sceneNumber} (targetIndex: ${targetIndex})`);
 
   try {
     await stopCurrentAR();
     setStatus(`Memuatkan target & meminta kamera untuk Scene ${sceneNumber}...`);
 
+    // MindAR built-in OneEuroFilter smoothing (filterMinCF & filterBeta) stops jitter natively
     mindarThree = new MindARThree({
       container,
       imageTargetSrc: COMBINED_MIND_PATH,
       maxTrack: 1,
+      filterMinCF: 0.0001,
+      filterBeta: 0.001,
     });
 
     const { renderer, scene, camera } = mindarThree;
@@ -151,11 +171,14 @@ async function startAR(event) {
         activeSceneModule = setupFn({
           modelPath,
           initialLang: currentSceneLang,
+          audioCandidates: getAudioCandidates(sceneNumber, currentSceneLang),
           fireAudioPath: './assets/audio/fire_crackle.mp3',
           celebrateAudioPath: './assets/audio/celebrate.mp3',
         });
         if (activeSceneModule?.group) {
-          anchor.group.add(createOrientedHolder(activeSceneModule.group));
+          activeSceneModule.group.rotation.x = STAND_UP_ROTATION_X;
+          activeSceneModule.group.scale.setScalar(MODEL_SCALE);
+          anchor.group.add(activeSceneModule.group);
           sceneLoaded = true;
         }
       }
@@ -165,12 +188,13 @@ async function startAR(event) {
 
     if (!sceneLoaded) {
       const loader = new GLTFLoader();
-      loader.setMeshoptDecoder(MeshoptDecoder);
       loader.load(
         modelPath,
         (gltf) => {
-          gltf.scene.scale.set(1.8, 1.8, 1.8);
-          anchor.group.add(createOrientedHolder(gltf.scene));
+          gltf.scene.scale.setScalar(MODEL_SCALE);
+          gltf.scene.position.set(0, 0, 0);
+          gltf.scene.rotation.x = STAND_UP_ROTATION_X;
+          anchor.group.add(gltf.scene);
         },
         undefined,
         (err) => {
@@ -179,26 +203,13 @@ async function startAR(event) {
       );
     }
 
-    let downX = 0;
-    let downY = 0;
-
     const onPointerDown = (e) => {
       if (e.target && e.target.closest('button, a, select, input, .ar-page-switcher-bar, .ar-right-rail, .topbar')) {
         return;
       }
-      downX = e.clientX;
-      downY = e.clientY;
-    };
-
-    const onPointerUp = (e) => {
-      if (e.target && e.target.closest('button, a, select, input, .ar-page-switcher-bar, .ar-right-rail, .topbar')) {
-        return;
-      }
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 15) return;
 
       const targetCanvas = mindarThree?.renderer?.domElement || container?.querySelector('canvas');
       if (activeSceneModule && targetCanvas) {
-        scene.updateMatrixWorld(true);
         if (typeof activeSceneModule.handleTap === 'function') {
           const hit = activeSceneModule.handleTap(e.clientX, e.clientY, camera, targetCanvas);
           console.log('[AR Tap]', hit);
@@ -216,11 +227,11 @@ async function startAR(event) {
       }
     };
 
-    container.addEventListener('pointerdown', onPointerDown, { passive: true });
-    container.addEventListener('pointerup', onPointerUp, { passive: true });
+    document.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
     cleanupPointerListener = () => {
-      container.removeEventListener('pointerdown', onPointerDown);
-      container.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     };
 
     anchor.onTargetFound = () => {
@@ -232,6 +243,7 @@ async function startAR(event) {
     };
 
     await mindarThree.start();
+
     container.classList.add('is-running');
     setStatus(`Kamera AR aktif (Scene ${sceneNumber}) — halakan ke penanda`);
 
@@ -246,7 +258,7 @@ async function startAR(event) {
   } catch (error) {
     console.error('Gagal memulakan AR:', error);
     clearContainerVisuals({ removeMindarUI: true });
-    setStatus('Kamera gagal dibuka — semak kebenaran kamera, fail .mind, dan HTTPS.');
+    setStatus('Kamera gagal dibuka — semak kebenaran kamera, fail .mind, dan pelayan lokal (localhost/HTTPS).');
   } finally {
     isStarting = false;
   }
