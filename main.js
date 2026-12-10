@@ -20,37 +20,6 @@ let activeSceneModule = null;
 let isStarting = false;
 let cleanupPointerListener = null;
 
-// Visual damping only (does not fix poor marker contrast, glare, or tracking loss)
-const smoothedPos = new THREE.Vector3();
-const smoothedQuat = new THREE.Quaternion();
-const smoothedScale = new THREE.Vector3(1, 1, 1);
-let hasSmoothedOnce = false;
-
-function resetAnchorSmoothing() {
-  hasSmoothedOnce = false;
-}
-
-function smoothAnchorGroup(anchorGroup, alpha = 0.25) {
-  if (!anchorGroup || !anchorGroup.visible) {
-    hasSmoothedOnce = false;
-    return;
-  }
-  if (!hasSmoothedOnce) {
-    smoothedPos.copy(anchorGroup.position);
-    smoothedQuat.copy(anchorGroup.quaternion);
-    smoothedScale.copy(anchorGroup.scale);
-    hasSmoothedOnce = true;
-    return;
-  }
-  smoothedPos.lerp(anchorGroup.position, alpha);
-  smoothedQuat.slerp(anchorGroup.quaternion, alpha);
-  smoothedScale.lerp(anchorGroup.scale, alpha);
-
-  anchorGroup.position.copy(smoothedPos);
-  anchorGroup.quaternion.copy(smoothedQuat);
-  anchorGroup.scale.copy(smoothedScale);
-}
-
 function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
 }
@@ -80,8 +49,6 @@ function clearContainerVisuals({ removeMindarUI = true } = {}) {
 }
 
 async function stopCurrentAR() {
-  resetAnchorSmoothing();
-
   if (cleanupPointerListener) {
     cleanupPointerListener();
     cleanupPointerListener = null;
@@ -211,12 +178,10 @@ async function startAR(event) {
     };
 
     anchor.onTargetFound = () => {
-      resetAnchorSmoothing();
       setStatus(`Penanda Scene ${sceneNumber} dikesan! Model AR aktif.`);
     };
 
     anchor.onTargetLost = () => {
-      resetAnchorSmoothing();
       setStatus(`Halakan kamera ke penanda Scene ${sceneNumber}...`);
     };
 
@@ -233,7 +198,6 @@ async function startAR(event) {
       if (activeSceneModule && typeof activeSceneModule.update === 'function') {
         activeSceneModule.update(elapsed);
       }
-      smoothAnchorGroup(anchor.group, 0.25);
       renderer.render(scene, camera);
     });
   } catch (error) {
@@ -249,7 +213,3 @@ document.addEventListener('request-ar-start', (e) => {
   console.log('[AR Debug] Event request-ar-start diterima:', e?.detail);
   startAR(e);
 });
-```
-
-### Video References
-* Search YouTube for `"MindAR image tracking stability target image features"` or `"Three.js Object3D scale setScalar"` for visual guides on marker quality and model sizing.
