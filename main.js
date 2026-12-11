@@ -12,7 +12,7 @@ const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 const STAND_UP_ROTATION_X = Math.PI / 2;
 
 // Smaller scale (closer to tutorial's compact proportions) prevents top-heavy wobble on an A5 marker
-const MODEL_SCALE = 0.6;
+const MODEL_SCALE = 0.3;
 
 const MODEL_FOLDER = './assets/models/';
 const CODING_FOLDER = './assets/coding/';
@@ -41,18 +41,18 @@ const getAudioCandidates = (sceneNum, lang) => {
 };
 
 function normalizeLangKey(langInput) {
-  if (!langInput) return 'BM';
+  if (!langInput) return 'MURUT';
   const upper = String(langInput).toUpperCase();
   if (upper === 'EN' || upper === 'ENG') return 'ENG';
   if (upper === 'MALAY' || upper === 'BM') return 'BM';
   if (upper === 'MURUT') return 'MURUT';
-  return 'BM';
+  return 'MURUT';
 }
 
 let mindarThree = null;
 let activeSceneModule = null;
 let currentSceneNumber = 1;
-let currentLangKey = 'BM';
+let currentLangKey = 'MURUT';
 let isStarting = false;
 let cleanupPointerListener = null;
 
@@ -65,21 +65,35 @@ function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
 }
 
+function notifyNarrationPlaying(playing) {
+  document.dispatchEvent(
+    new CustomEvent('ar-narration-state', {
+      detail: { playing: Boolean(playing) },
+    })
+  );
+}
+
+narrationAudio.addEventListener('play', () => notifyNarrationPlaying(true));
+narrationAudio.addEventListener('pause', () => notifyNarrationPlaying(false));
+narrationAudio.addEventListener('ended', () => notifyNarrationPlaying(false));
+
 async function tryPlayAudioCandidate(autoPlay = true) {
-  if (activeAudioIndex >= activeAudioCandidates.length) return;
+  if (activeAudioIndex >= activeAudioCandidates.length) return false;
   const rawSrc = activeAudioCandidates[activeAudioIndex];
   narrationAudio.src = encodeURI(rawSrc);
   narrationAudio.currentTime = 0;
   narrationAudio.load();
 
-  if (!autoPlay) return;
+  if (!autoPlay) return false;
   try {
     await narrationAudio.play();
+    return true;
   } catch {
     if (narrationAudio.error) {
       activeAudioIndex += 1;
-      await tryPlayAudioCandidate(true);
+      return await tryPlayAudioCandidate(true);
     }
+    return false;
   }
 }
 
@@ -88,12 +102,14 @@ narrationAudio.addEventListener('error', async () => {
   activeAudioIndex += 1;
   if (activeAudioIndex < activeAudioCandidates.length) {
     await tryPlayAudioCandidate(!narrationAudio.paused);
+  } else {
+    notifyNarrationPlaying(false);
   }
 });
 
-export async function setARLanguage(langInput, autoPlay = true) {
+export async function setARLanguage(langInput, autoPlay = false) {
   currentLangKey = normalizeLangKey(langInput);
-  const cfg = LANG_CONFIG[currentLangKey] || LANG_CONFIG.BM;
+  const cfg = LANG_CONFIG[currentLangKey] || LANG_CONFIG.MURUT;
 
   if (activeSceneModule?.audioController?.setLanguage) {
     activeSceneModule.audioController.setLanguage(cfg.sceneKey, false);
@@ -102,9 +118,62 @@ export async function setARLanguage(langInput, autoPlay = true) {
   }
 
   narrationAudio.pause();
+  narrationAudio.currentTime = 0;
   activeAudioCandidates = getAudioCandidates(currentSceneNumber, currentLangKey);
   activeAudioIndex = 0;
-  await tryPlayAudioCandidate(autoPlay);
+
+  if (autoPlay) {
+    const played = await tryPlayAudioCandidate(true);
+    notifyNarrationPlaying(played);
+  } else {
+    await tryPlayAudioCandidate(false);
+    notifyNarrationPlaying(false);
+  }
+}
+
+async function toggleARNarration(wantPlay, langInput) {
+  if (langInput) {
+    currentLangKey = normalizeLangKey(langInput);
+  }
+  const cfg = LANG_CONFIG[currentLangKey] || LANG_CONFIG.MURUT;
+
+  if (!wantPlay) {
+    narrationAudio.pause();
+    if (activeSceneModule?.audioController?.pauseNarration) {
+      activeSceneModule.audioController.pauseNarration();
+    }
+    notifyNarrationPlaying(false);
+    return;
+  }
+
+  // Jika modul scene ada audioController khas (seperti scene2.js), guna setLanguage + playNarration
+  if (activeSceneModule?.audioController?.playNarration) {
+    if (activeSceneModule.audioController.setLanguage) {
+      activeSceneModule.audioController.setLanguage(cfg.sceneKey, false);
+    }
+    try {
+      await activeSceneModule.audioController.playNarration();
+      notifyNarrationPlaying(true);
+      return;
+    } catch {}
+  }
+
+  // Fallback ke narrationAudio di main.js
+  if (!activeAudioCandidates.length) {
+    activeAudioCandidates = getAudioCandidates(currentSceneNumber, currentLangKey);
+    activeAudioIndex = 0;
+  }
+
+  if (narrationAudio.src && narrationAudio.paused && narrationAudio.currentTime > 0 && !narrationAudio.ended) {
+    try {
+      await narrationAudio.play();
+      notifyNarrationPlaying(true);
+      return;
+    } catch {}
+  }
+
+  const played = await tryPlayAudioCandidate(true);
+  notifyNarrationPlaying(played);
 }
 
 function clearContainerVisuals({ removeMindarUI = true } = {}) {
@@ -138,6 +207,7 @@ async function stopCurrentAR() {
 
   narrationAudio.pause();
   narrationAudio.currentTime = 0;
+  notifyNarrationPlaying(false);
 
   if (activeSceneModule) {
     if (typeof activeSceneModule.dispose === 'function') {
@@ -184,6 +254,10 @@ function triggerActiveSceneInteraction() {
     activeSceneModule.triggerLaughAndAngry();
     return;
   }
+  if (typeof activeSceneModule.triggerCelebration === 'function') {
+    activeSceneModule.triggerCelebration();
+    return;
+  }
   if (typeof activeSceneModule.triggerInteraction === 'function') {
     activeSceneModule.triggerInteraction();
     return;
@@ -219,7 +293,7 @@ async function startAR(event) {
     src: `${MODEL_FOLDER}scene${sceneNumber}.glb`,
   };
   const targetIndex = Math.max(0, sceneNumber - 1);
-  const cfg = LANG_CONFIG[currentLangKey] || LANG_CONFIG.BM;
+  const cfg = LANG_CONFIG[currentLangKey] || LANG_CONFIG.MURUT;
 
   console.log(`[AR Debug] startAR dipanggil untuk ${activeScene.title} (targetIndex: ${targetIndex})`);
 
@@ -343,10 +417,24 @@ document.addEventListener('request-ar-start', (e) => {
 
 document.addEventListener('request-ar-language', (e) => {
   if (e?.detail?.lang) {
-    setARLanguage(e.detail.lang, e.detail.autoPlay ?? true);
+    setARLanguage(e.detail.lang, e.detail.autoPlay ?? false);
   }
 });
 
+document.addEventListener('request-ar-lang-change', (e) => {
+  if (e?.detail?.lang) {
+    setARLanguage(e.detail.lang, false);
+  }
+});
+
+document.addEventListener('request-ar-narration-toggle', (e) => {
+  toggleARNarration(Boolean(e?.detail?.wantPlay), e?.detail?.lang);
+});
+
 document.addEventListener('request-ar-interact', () => {
+  triggerActiveSceneInteraction();
+});
+
+document.addEventListener('request-scene-interact', () => {
   triggerActiveSceneInteraction();
 });

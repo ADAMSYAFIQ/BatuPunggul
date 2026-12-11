@@ -44,7 +44,7 @@
     .ar-hud-top {
       position: fixed !important;
       top: 14px !important;
-      left: 14px !important;
+      left: 58px !important;
       right: 14px !important;
       z-index: 30 !important;
       display: flex !important;
@@ -79,7 +79,6 @@
       display: inline-flex !important;
       align-items: center !important;
       gap: 6px;
-      margin-left: 14px !important;
       margin-right: auto !important;
       padding: 8px 16px !important;
       border-radius: 14px !important;
@@ -227,12 +226,17 @@
       box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.14), 0 6px 16px rgba(0, 0, 0, 0.45) !important;
     }
 
-    /* Butang tepi kanan: diturunkan ke bawah bar atas supaya tidak bertindih */
+    /* Butang tepi kiri: diturunkan ke bawah bar atas supaya tidak bertindih */
     .ar-right-rail {
-      top: 74px !important;
+      position: fixed !important;
+      top: 72px !important;
+      left: 12px !important;
+      right: auto !important;
       bottom: auto !important;
       transform: none !important;
-      z-index: 22 !important;
+      z-index: 25 !important;
+      display: flex !important;
+      flex-direction: column !important;
       gap: 10px !important;
     }
 
@@ -240,6 +244,8 @@
       display: inline-flex !important;
       align-items: center !important;
       justify-content: center !important;
+      width: 38px !important;
+      height: 38px !important;
       padding: 0 !important;
       line-height: 1 !important;
       border-radius: 14px !important;
@@ -260,6 +266,26 @@
       color: #fffbeb !important;
       border-color: #fbbf24 !important;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 0 18px rgba(239, 68, 68, 0.6) !important;
+    }
+
+    .ar-lang-mini-select {
+      width: 60px;
+      padding: 5px 4px;
+      border-radius: 10px !important;
+      background: linear-gradient(145deg, #fef08a, #f59e0b) !important;
+      color: #111111 !important;
+      border: 1.5px solid #14110f !important;
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-align: center;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+
+    .ar-lang-mini-select option {
+      background-color: #fef3c7 !important;
+      color: #111111 !important;
+      font-weight: 700;
     }
 
     /* Panel atas dalam halaman */
@@ -346,7 +372,12 @@
 
     <div class="ar-right-rail">
       <button type="button" class="ar-rail-btn" id="ar-hud-camera-btn" title="Aktifkan Kamera AR">📷</button>
-      <button type="button" class="ar-rail-btn" id="ar-hud-mute-btn" title="Bisukan / Aktifkan Audio">🔊</button>
+      <button type="button" class="ar-rail-btn" id="ar-hud-narration-btn" title="Main Penceritaan">▶</button>
+      <select id="ar-hud-lang-select" class="ar-lang-mini-select" aria-label="Bahasa Penceritaan" title="Bahasa Penceritaan">
+        <option value="murut">Murut</option>
+        <option value="bm">BM</option>
+        <option value="eng">ENG</option>
+      </select>
       <button type="button" class="ar-rail-btn" id="ar-scene-interact-btn" title="Interaktif Scene 1">✦</button>
     </div>
 
@@ -386,7 +417,8 @@
     const prevSceneBtn = document.getElementById('ar-prev-scene-btn');
     const nextSceneBtn = document.getElementById('ar-next-scene-btn');
     const hudCamBtn = document.getElementById('ar-hud-camera-btn');
-    const hudMuteBtn = document.getElementById('ar-hud-mute-btn');
+    const narrationBtn = document.getElementById('ar-hud-narration-btn');
+    const langSelect = document.getElementById('ar-hud-lang-select');
     const interactBtn = document.getElementById('ar-scene-interact-btn');
     const hudSceneSelect = document.getElementById('ar-hud-scene-select');
     const hudStatusEl = document.getElementById('ar-hud-status');
@@ -397,14 +429,14 @@
       2: 'Unggun & Tarian (Scene 2)',
     };
 
-    let isMuted = false;
+    let isNarrationPlaying = false;
 
-    const syncMuteState = () => {
-      document.querySelectorAll('audio').forEach((el) => {
-        el.muted = isMuted;
-      });
-      if (hudMuteBtn) {
-        hudMuteBtn.textContent = isMuted ? '🔇' : '🔊';
+    const setNarrationUiState = (playing) => {
+      isNarrationPlaying = Boolean(playing);
+      if (narrationBtn) {
+        narrationBtn.textContent = isNarrationPlaying ? '⏸' : '▶';
+        narrationBtn.classList.toggle('is-interact-active', isNarrationPlaying);
+        narrationBtn.title = isNarrationPlaying ? 'Jeda Penceritaan' : 'Main Penceritaan';
       }
     };
 
@@ -413,7 +445,7 @@
       hudStatusEl.textContent = `• Mengaktifkan Scene ${sceneNumber}...`;
       document.dispatchEvent(
         new CustomEvent('request-ar-start', {
-          detail: { sceneNumber },
+          detail: { sceneNumber, lang: langSelect?.value || 'murut' },
         })
       );
     };
@@ -437,7 +469,7 @@
         interactBtn.classList.toggle('is-interact-active', num === 2);
       }
 
-      syncMuteState();
+      setNarrationUiState(false);
 
       if (autoStart) {
         triggerArStart();
@@ -471,13 +503,38 @@
     hudGoBtn?.addEventListener('click', triggerArStart);
     hudCamBtn.addEventListener('click', triggerArStart);
 
-    interactBtn?.addEventListener('click', () => {
-      document.dispatchEvent(new CustomEvent('request-scene-interact'));
+    narrationBtn?.addEventListener('click', () => {
+      const wantPlay = !isNarrationPlaying;
+      document.dispatchEvent(
+        new CustomEvent('request-ar-narration-toggle', {
+          detail: {
+            sceneNumber: Number(sceneSelect.value),
+            lang: langSelect?.value || 'murut',
+            wantPlay,
+          },
+        })
+      );
     });
 
-    hudMuteBtn.addEventListener('click', () => {
-      isMuted = !isMuted;
-      syncMuteState();
+    langSelect?.addEventListener('change', () => {
+      document.dispatchEvent(
+        new CustomEvent('request-ar-lang-change', {
+          detail: {
+            sceneNumber: Number(sceneSelect.value),
+            lang: langSelect.value,
+          },
+        })
+      );
+    });
+
+    document.addEventListener('ar-narration-state', (e) => {
+      if (typeof e.detail?.playing === 'boolean') {
+        setNarrationUiState(e.detail.playing);
+      }
+    });
+
+    interactBtn?.addEventListener('click', () => {
+      document.dispatchEvent(new CustomEvent('request-scene-interact'));
     });
 
     if (statusSourceEl) {

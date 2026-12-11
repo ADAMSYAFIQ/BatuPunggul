@@ -101,6 +101,51 @@
       gap: 10px;
       margin-bottom: 10px;
     }
+
+    /* Kotak penerangan tepat di atas bumbung rumah */
+    .viewer-roof-popover {
+      position: fixed;
+      z-index: 50;
+      max-width: min(310px, 82vw);
+      padding: 10px 28px 10px 14px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, rgba(24, 15, 18, 0.96), rgba(12, 14, 24, 0.96));
+      border: 1.5px solid #38bdf8;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      pointer-events: auto;
+      display: none;
+    }
+
+    .viewer-roof-popover.is-visible {
+      display: block;
+    }
+
+    .viewer-roof-popover__title {
+      font-weight: 700;
+      color: #7dd3fc;
+      margin-bottom: 4px;
+      font-size: 0.88rem;
+    }
+
+    .viewer-roof-popover__close {
+      position: absolute;
+      top: 6px;
+      right: 8px;
+      background: transparent;
+      border: none;
+      color: #cbd5e1;
+      font-size: 0.95rem;
+      cursor: pointer;
+      line-height: 1;
+      padding: 2px 5px;
+    }
+
+    .viewer-roof-popover__close:hover {
+      color: #ffffff;
+    }
   </style>
 </head>
 <body class="web-page viewer-page">
@@ -136,6 +181,15 @@
       </section>
     </div>
   </main>
+
+  <!-- Kotak penerangan bumbung yang keluar tepat di atas bumbung -->
+  <div id="roof-info-popover" class="viewer-roof-popover" role="dialog" aria-live="polite">
+    <button type="button" id="roof-info-close" class="viewer-roof-popover__close" title="Tutup">✕</button>
+    <div id="roof-info-title" class="viewer-roof-popover__title">Rumah Tinagas</div>
+    <div id="roof-info-body">
+      Rumah panjang Murut jiran di seberang sungai. Penduduk Rumah Punggul memanggilnya untuk meminta bantuan pada tengah malam.
+    </div>
+  </div>
 
   <div class="theater-bottom-dock">
     <div class="story-caption-card" id="story-caption-card">
@@ -222,6 +276,36 @@
     const currentTimeEl = document.getElementById('audio-current-time');
     const durationEl = document.getElementById('audio-duration');
 
+    // Elemen kotak penerangan tepat di atas bumbung
+    const roofPopoverEl = document.getElementById('roof-info-popover');
+    const roofPopoverTitleEl = document.getElementById('roof-info-title');
+    const roofPopoverBodyEl = document.getElementById('roof-info-body');
+    const roofPopoverCloseBtn = document.getElementById('roof-info-close');
+
+    let trackedRoofObject = null;
+    let trackedRoofMeta = null;
+
+    // Sembunyikan kotak biru lama yang mungkin dicipta oleh modul scene di bawah
+    function hideDuplicateBottomHouseBoxes() {
+      const allEls = document.querySelectorAll('body *');
+      allEls.forEach((el) => {
+        if (
+          el === roofPopoverEl ||
+          roofPopoverEl?.contains(el) ||
+          el.closest('.theater-bottom-dock, .theater-top-bar, .theater-side-rail, .viewer-wrap')
+        ) {
+          return;
+        }
+        const txt = (el.textContent || '').trim();
+        if (
+          txt.includes('Rumah panjang Murut jiran di seberang sungai') ||
+          (txt.startsWith('Rumah Tinagas') && el.children.length <= 3)
+        ) {
+          el.style.display = 'none';
+        }
+      });
+    }
+
     const scene = new THREE.Scene();
 
     const getStageSize = () => ({
@@ -254,6 +338,95 @@
     controls.minDistance = 0.4;
     controls.maxDistance = 12.0;
     controls.maxPolarAngle = Math.PI * 0.48;
+
+    function positionRoofPopoverAt(screenX, screenY, meta = {}) {
+      if (!roofPopoverEl) return;
+      if (meta.title && roofPopoverTitleEl) roofPopoverTitleEl.textContent = meta.title;
+      if (meta.description && roofPopoverBodyEl) roofPopoverBodyEl.textContent = meta.description;
+
+      roofPopoverEl.classList.add('is-visible');
+
+      const rect = roofPopoverEl.getBoundingClientRect();
+      const pad = 12;
+      const bottomDockEl = document.querySelector('.theater-bottom-dock');
+      const dockTop = bottomDockEl ? bottomDockEl.getBoundingClientRect().top : window.innerHeight - 150;
+      const maxBottomY = Math.min(window.innerHeight - 16, dockTop - 16);
+
+      let left = screenX - rect.width / 2;
+      left = Math.max(pad, Math.min(window.innerWidth - rect.width - pad, left));
+
+      // Letakkan tepat di atas bumbung
+      let top = screenY - rect.height - 10;
+      if (top < 64) {
+        top = Math.min(maxBottomY - rect.height, screenY + 12);
+      }
+      top = Math.max(64, Math.min(maxBottomY - rect.height, top));
+
+      roofPopoverEl.style.left = `${Math.round(left)}px`;
+      roofPopoverEl.style.top = `${Math.round(top)}px`;
+    }
+
+    function updateRoofPopoverFromObject() {
+      if (!trackedRoofObject || !roofPopoverEl?.classList.contains('is-visible')) return;
+      const box = new THREE.Box3().setFromObject(trackedRoofObject);
+      if (box.isEmpty()) return;
+
+      const topCenter = new THREE.Vector3(
+        (box.min.x + box.max.x) * 0.5,
+        box.max.y,
+        (box.min.z + box.max.z) * 0.5
+      ).project(camera);
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      const sx = rect.left + (topCenter.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top + (-topCenter.y * 0.5 + 0.5) * rect.height;
+      positionRoofPopoverAt(sx, sy, trackedRoofMeta || {});
+    }
+
+    function hideRoofPopover() {
+      trackedRoofObject = null;
+      trackedRoofMeta = null;
+      roofPopoverEl?.classList.remove('is-visible');
+    }
+
+    roofPopoverCloseBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideRoofPopover();
+    });
+
+    window.ViewerRoofUI = {
+      showForObject(object3D, meta = {}) {
+        trackedRoofObject = object3D || null;
+        trackedRoofMeta = meta;
+        updateRoofPopoverFromObject();
+      },
+      showAtScreen(screenX, screenY, meta = {}) {
+        trackedRoofObject = null;
+        trackedRoofMeta = meta;
+        positionRoofPopoverAt(screenX, screenY, meta);
+      },
+      hide: hideRoofPopover,
+    };
+
+    document.addEventListener('viewer-roof-clicked', (e) => {
+      const detail = e.detail || {};
+      if (detail.object3D) {
+        window.ViewerRoofUI.showForObject(detail.object3D, {
+          title: detail.title,
+          description: detail.description,
+        });
+      } else {
+        window.ViewerRoofUI.showAtScreen(
+          detail.x ?? window.innerWidth * 0.5,
+          detail.y ?? window.innerHeight * 0.45,
+          { title: detail.title, description: detail.description }
+        );
+      }
+    });
+
+    controls.addEventListener('change', () => {
+      updateRoofPopoverFromObject();
+    });
 
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b4d42, 1.75);
     hemiLight.position.set(0, 20, 0);
@@ -315,6 +488,7 @@
 
     function clearCurrentModel() {
       mixer = null;
+      hideRoofPopover();
 
       if (activeSceneModule) {
         if (typeof activeSceneModule.dispose === 'function') {
@@ -346,7 +520,6 @@
         currentModel = null;
       }
 
-      // Remove any leftover children inside modelRoot
       while (modelRoot.children.length > 0) {
         modelRoot.remove(modelRoot.children[0]);
       }
@@ -384,10 +557,10 @@
             modelRoot.add(currentModel);
             applySceneLanguage(activeSceneModule, selectedLang);
 
-            // Fit camera shortly after GLB finishes loading inside the scene module
             setTimeout(() => {
               if (token !== loadToken || !currentModel) return;
               fitCameraToObject(currentModel, activeScene.num === 1 ? 0.16 : 0);
+              hideDuplicateBottomHouseBoxes();
             }, 350);
 
             moduleLoaded = true;
@@ -429,7 +602,52 @@
       );
     }
 
-    // Distinguish quick taps/clicks from camera drags so interactive scene elements work smoothly
+    function findHouseOrRoofGroup(object3D) {
+      let curr = object3D;
+      while (curr && curr !== currentModel) {
+        const name = (curr.name || '').toLowerCase();
+        if (
+          name.includes('roof') ||
+          name.includes('bumbung') ||
+          name.includes('house') ||
+          name.includes('rumah') ||
+          name.includes('tinagas') ||
+          name.includes('longhouse')
+        ) {
+          return curr;
+        }
+        curr = curr.parent;
+      }
+      return object3D;
+    }
+
+    function checkRoofTap(clientX, clientY) {
+      if (!currentModel) return false;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
+
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(ndc, camera);
+
+      const hits = raycaster.intersectObjects(currentModel.children, true);
+      if (!hits.length) return false;
+
+      const hit = hits[0];
+      const targetObj = findHouseOrRoofGroup(hit.object);
+
+      window.ViewerRoofUI.showForObject(targetObj, {
+        title: 'Rumah Tinagas',
+        description:
+          'Rumah panjang Murut jiran di seberang sungai. Penduduk Rumah Punggul memanggilnya untuk meminta bantuan pada tengah malam.',
+      });
+      hideDuplicateBottomHouseBoxes();
+      return true;
+    }
+
     let pointerDownPos = null;
     renderer.domElement.addEventListener('pointerdown', (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
@@ -439,7 +657,11 @@
       if (!pointerDownPos) return;
       const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       pointerDownPos = null;
-      if (moved > 8 || !activeSceneModule) return;
+      if (moved > 8) return;
+
+      checkRoofTap(e.clientX, e.clientY);
+
+      if (!activeSceneModule) return;
 
       if (typeof activeSceneModule.handleTap === 'function') {
         activeSceneModule.handleTap(e.clientX, e.clientY, camera, renderer.domElement);
@@ -467,7 +689,7 @@
 
       if (audioCandidateIndex >= audioCandidates.length) {
         playPauseBtn.textContent = '▶';
-        voiceStatus.textContent = `Tiada fail audio ditemui untuk ${activeScene.title} (${selectedLang}) dalam format .mp3 / .mpeg.`;
+        voiceStatus.textContent = `Audio narasi untuk ${activeScene.title} (${selectedLang}) belum tersedia.`;
         return;
       }
 
@@ -480,7 +702,7 @@
       voiceAudio.load();
 
       if (autoPlay) {
-        voiceStatus.textContent = `Memainkan narasi ${activeScene.title} (${selectedLang}): ${rawSrc}`;
+        voiceStatus.textContent = `Memainkan narasi ${activeScene.title} (${selectedLang})...`;
         try {
           await voiceAudio.play();
         } catch {
@@ -488,11 +710,11 @@
             audioCandidateIndex += 1;
             await tryLoadCandidate({ autoPlay: true });
           } else {
-            voiceStatus.textContent = `Tekan ▶ untuk memainkan: ${rawSrc}`;
+            voiceStatus.textContent = `Tekan ▶ untuk memainkan narasi (${selectedLang}).`;
           }
         }
       } else {
-        voiceStatus.textContent = `Sedia (${selectedLang}): ${rawSrc} — tekan ▶ untuk dengar.`;
+        voiceStatus.textContent = `Narasi sedia (${selectedLang}) — tekan ▶ untuk dengar.`;
       }
     };
 
@@ -583,7 +805,7 @@
       } else {
         const activeScene = scenes[currentSceneIndex];
         playPauseBtn.textContent = '▶';
-        voiceStatus.textContent = `Fail audio tidak ditemui untuk ${activeScene.title} (${selectedLang}) dalam format .mp3 / .mpeg.`;
+        voiceStatus.textContent = `Audio narasi untuk ${activeScene.title} (${selectedLang}) tidak ditemui.`;
       }
     });
 
@@ -631,6 +853,7 @@
 
       if (mixer) mixer.update(delta);
       controls.update();
+      updateRoofPopoverFromObject();
       renderer.render(scene, camera);
     });
 
