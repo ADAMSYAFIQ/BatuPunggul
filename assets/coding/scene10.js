@@ -916,6 +916,61 @@ export function setupScene10(options = {}) {
     }
   );
 
+  /* ---------- Hint message ---------- */
+
+  const HINT_TEXT = {
+    murut: 'Ketuk penduduk kampung untuk melihat sumpahan!',
+    bm: 'Ketuk penduduk kampung untuk melihat sumpahan!',
+    eng: 'Tap the villagers to see the curse!',
+  };
+
+  let hintEl = null;
+  let hintDismissed = false;
+
+  function ensureHintEl() {
+    if (hintEl || typeof document === 'undefined') return hintEl;
+    const host =
+      document.getElementById('ar-container') ||
+      document.getElementById('viewer-3d-stage') ||
+      document.body;
+    hintEl = document.createElement('div');
+    hintEl.className = 'scene10-hint-badge';
+    Object.assign(hintEl.style, {
+      position: 'fixed',
+      top: '76px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      zIndex: '35',
+      padding: '6px 14px',
+      borderRadius: '999px',
+      background: 'rgba(20, 14, 28, 0.86)',
+      border: '1px solid rgba(192, 132, 252, 0.65)',
+      color: '#f3e8ff',
+      fontSize: '12px',
+      fontWeight: '600',
+      pointerEvents: 'none',
+      transition: 'opacity 0.25s ease',
+      opacity: hintDismissed ? '0' : '1',
+      display: hintDismissed ? 'none' : 'block',
+    });
+    host.appendChild(hintEl);
+    return hintEl;
+  }
+
+  function updateHintText(lang) {
+    const el = ensureHintEl();
+    if (!el) return;
+    el.textContent = HINT_TEXT[lang] || HINT_TEXT.bm || HINT_TEXT.eng;
+  }
+
+  function dismissHint() {
+    hintDismissed = true;
+    const el = ensureHintEl();
+    if (!el) return;
+    el.style.opacity = '0';
+    el.style.display = 'none';
+  }
+
   // Raycasting tap helper
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
@@ -930,6 +985,7 @@ export function setupScene10(options = {}) {
     raycaster.setFromCamera(pointerNdc, camera);
     const hits = raycaster.intersectObjects(tapTargets, true);
     if (hits.length > 0) {
+      dismissHint();
       triggerStone();
       return 'stone_target';
     }
@@ -947,6 +1003,7 @@ export function setupScene10(options = {}) {
   let currentLang = audioFiles[initialLang] ? initialLang : 'murut';
   const narrationAudio = new Audio(audioFiles[currentLang]);
   narrationAudio.preload = 'auto';
+  updateHintText(currentLang);
 
   function notifyAudioState(state) {
     if (typeof onAudioStateChange === 'function') {
@@ -967,6 +1024,7 @@ export function setupScene10(options = {}) {
     if (!audioFiles[lang]) return;
     const wasPlaying = !narrationAudio.paused;
     currentLang = lang;
+    updateHintText(currentLang);
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -1129,6 +1187,11 @@ export function setupScene10(options = {}) {
     if (disposed) return;
     disposed = true;
     stopAllAudio();
+
+    if (hintEl && hintEl.parentNode) {
+      hintEl.parentNode.removeChild(hintEl);
+      hintEl = null;
+    }
 
     stoneMaterials.forEach((m) => m.dispose());
     stoneMaterials.length = 0;
