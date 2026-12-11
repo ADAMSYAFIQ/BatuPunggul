@@ -152,7 +152,7 @@ const DEFAULT_CALLOUT_TEXT = {
 };
 const DEFAULT_HINT_TEXT = {
   eng: 'Tap the villagers to shout for fire!',
-  bm: 'Ketuk penduduk kampung untuk minta bara!'
+  bm: 'Ketuk penduduk kampung untuk minta Api!'
 };
 
 export function setupScene3(options = {}) {
