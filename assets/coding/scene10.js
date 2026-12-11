@@ -89,6 +89,27 @@ function createFogTexture() {
   return texture;
 }
 
+// White ring used for the "tap here" circle hint and the tap ripple
+function createRingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function rgb(hex) {
   const c = new THREE.Color(hex);
   return [c.r, c.g, c.b];
@@ -422,6 +443,77 @@ export function setupScene10(options = {}) {
     dustVel[i * 3 + 2] = (Math.random() - 0.5) * 0.05 * u;
     dustMax[i] = 1.2 + Math.random() * 1.0;
     dustLife[i] = dustMax[i];
+  }
+
+  /* ---------- Circle hint rings & tap ripple ---------- */
+
+  const ringTex = createRingTexture();
+  const hintRings = [];
+  let circleHintVisible = true;
+
+  function clearCircleHintRings() {
+    hintRings.forEach((h) => {
+      group.remove(h.sprite);
+      group.remove(h.ripple);
+      h.mat.dispose();
+      h.rippleMat.dispose();
+    });
+    hintRings.length = 0;
+  }
+
+  function buildCircleHintRings() {
+    clearCircleHintRings();
+    let idx = 0;
+    rootInfos.forEach((info) => {
+      if (!info.isCharacter) return;
+      const color = new THREE.Color(0xffc857);
+
+      const mat = new THREE.SpriteMaterial({
+        map: ringTex,
+        color,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.renderOrder = 10;
+      sprite.visible = circleHintVisible;
+      group.add(sprite);
+
+      const rippleMat = new THREE.SpriteMaterial({
+        map: ringTex,
+        color,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false
+      });
+      const ripple = new THREE.Sprite(rippleMat);
+      ripple.renderOrder = 11;
+      ripple.visible = false;
+      group.add(ripple);
+
+      hintRings.push({
+        sprite,
+        mat,
+        ripple,
+        rippleMat,
+        rippleT: -1,
+        x: info.cx,
+        y: info.maxY + 0.07,
+        z: info.cz,
+        phase: idx * 0.9
+      });
+      idx += 1;
+    });
+  }
+
+  function triggerCircleRipple() {
+    circleHintVisible = false;
+    hintRings.forEach((h) => {
+      h.sprite.visible = false;
+      h.rippleT = 0;
+      h.ripple.visible = true;
+    });
   }
 
   /* ---------- Sound: panic.mp3 during lead-in + stone.mp3 during transformation ---------- */
@@ -853,6 +945,7 @@ export function setupScene10(options = {}) {
     applyAnimationState(isPetrified);
 
     if (isPetrified) {
+      triggerCircleRipple();
       stoneSfxStarted = false;
       leadTotal = leadDuration();
       leadTimer = leadTotal;
@@ -902,6 +995,7 @@ export function setupScene10(options = {}) {
       spawnExtraVillagers();
       assignDelays();
       fitFog(gltf.scene);
+      buildCircleHintRings();
 
       stoneProgress = 0;
       isPetrified = false;
@@ -1113,6 +1207,30 @@ export function setupScene10(options = {}) {
       applyStoneBlend(stoneProgress);
     }
 
+    for (let i = 0; i < hintRings.length; i++) {
+      const h = hintRings[i];
+      h.sprite.visible = circleHintVisible;
+      if (circleHintVisible) {
+        const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3 + h.phase);
+        const s = 0.1 * area.size * (0.85 + 0.25 * pulse);
+        h.sprite.scale.set(s, s, 1);
+        h.sprite.position.set(h.x, h.y, h.z);
+        h.mat.opacity = 0.5 + 0.4 * pulse;
+      }
+      if (h.rippleT >= 0) {
+        h.rippleT += delta;
+        const p = Math.min(1, h.rippleT / 0.6);
+        const s = 0.1 * area.size * (0.8 + 1.8 * p);
+        h.ripple.scale.set(s, s, 1);
+        h.ripple.position.set(h.x, h.y, h.z);
+        h.rippleMat.opacity = (1 - p) * 0.8;
+        if (p >= 1) {
+          h.rippleT = -1;
+          h.ripple.visible = false;
+        }
+      }
+    }
+
     const leadRatio = leadTotal > 0 ? 1 - leadTimer / leadTotal : 1;
     const targetDread = isPetrified ? Math.min(1, 0.35 + leadRatio * 0.4 + stoneProgress * 0.25) : 0.15;
     fogDread += (targetDread - fogDread) * Math.min(1, delta * 3.5);
@@ -1188,6 +1306,9 @@ export function setupScene10(options = {}) {
     disposed = true;
     stopAllAudio();
 
+    clearCircleHintRings();
+    ringTex.dispose();
+
     if (hintEl && hintEl.parentNode) {
       hintEl.parentNode.removeChild(hintEl);
       hintEl = null;
@@ -1233,3 +1354,4 @@ export function setupScene10(options = {}) {
     }
   };
 }
+```[cite: 3]
