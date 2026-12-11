@@ -11,8 +11,11 @@ const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 // +Math.PI / 2 stands +Y up perpendicular to the MindAR marker XY plane; use -Math.PI / 2 if inverted
 const STAND_UP_ROTATION_X = Math.PI / 2;
 
-// Smaller scale (closer to tutorial's compact proportions) prevents top-heavy wobble on an A5 marker
-const MODEL_SCALE = 6.0;
+// Larger scale so the 3D scene reads clearly on the marker
+const MODEL_SCALE = 10.0;
+
+// Short grace period (ms) before showing "target lost" when moving camera/marker close
+const TARGET_LOST_GRACE_MS = 350;
 
 const MODEL_FOLDER = './assets/models/';
 const CODING_FOLDER = './assets/coding/';
@@ -55,9 +58,10 @@ let currentSceneNumber = 1;
 let currentLangKey = 'MURUT';
 let isStarting = false;
 let cleanupPointerListener = null;
+let targetLostTimer = null;
 
 const narrationAudio = new Audio();
-narrationAudio.preload = 'auto';
+narrationAudio.preload = 'none';
 let activeAudioCandidates = [];
 let activeAudioIndex = 0;
 
@@ -82,7 +86,9 @@ async function tryPlayAudioCandidate(autoPlay = true) {
   const rawSrc = activeAudioCandidates[activeAudioIndex];
   narrationAudio.src = encodeURI(rawSrc);
   narrationAudio.currentTime = 0;
-  narrationAudio.load();
+  if (autoPlay) {
+    narrationAudio.load();
+  }
 
   if (!autoPlay) return false;
   try {
@@ -146,7 +152,6 @@ async function toggleARNarration(wantPlay, langInput) {
     return;
   }
 
-  // Jika modul scene ada audioController khas (seperti scene2.js), guna setLanguage + playNarration
   if (activeSceneModule?.audioController?.playNarration) {
     if (activeSceneModule.audioController.setLanguage) {
       activeSceneModule.audioController.setLanguage(cfg.sceneKey, false);
@@ -158,7 +163,6 @@ async function toggleARNarration(wantPlay, langInput) {
     } catch {}
   }
 
-  // Fallback ke narrationAudio di main.js
   if (!activeAudioCandidates.length) {
     activeAudioCandidates = getAudioCandidates(currentSceneNumber, currentLangKey);
     activeAudioIndex = 0;
@@ -200,6 +204,11 @@ function clearContainerVisuals({ removeMindarUI = true } = {}) {
 }
 
 async function stopCurrentAR() {
+  if (targetLostTimer) {
+    clearTimeout(targetLostTimer);
+    targetLostTimer = null;
+  }
+
   if (cleanupPointerListener) {
     cleanupPointerListener();
     cleanupPointerListener = null;
@@ -246,6 +255,10 @@ async function stopCurrentAR() {
 function triggerActiveSceneInteraction() {
   if (!activeSceneModule) return;
 
+  if (typeof activeSceneModule.triggerStone === 'function') {
+    activeSceneModule.triggerStone();
+    return;
+  }
   if (typeof activeSceneModule.triggerThunderstorm === 'function') {
     activeSceneModule.triggerThunderstorm();
     return;
@@ -265,6 +278,7 @@ function triggerActiveSceneInteraction() {
   if (typeof activeSceneModule.handleTap === 'function') {
     const targetCanvas = mindarThree?.renderer?.domElement || container?.querySelector('canvas');
     if (targetCanvas && mindarThree?.camera) {
+      mindarThree.scene?.updateMatrixWorld?.(true);
       const rect = targetCanvas.getBoundingClientRect();
       activeSceneModule.handleTap(
         rect.left + rect.width / 2,
@@ -301,13 +315,15 @@ async function startAR(event) {
     await stopCurrentAR();
     setStatus(`Memuatkan target & meminta kamera untuk ${activeScene.title}...`);
 
-    // MindAR built-in OneEuroFilter smoothing (filterMinCF & filterBeta) stops jitter natively
+    // Balanced smoothing so moving close stays responsive without sticking or heavy jitter
     mindarThree = new MindARThree({
       container,
       imageTargetSrc: COMBINED_MIND_PATH,
       maxTrack: 1,
-      filterMinCF: 0.0001,
-      filterBeta: 0.001,
+      filterMinCF: 0.001,
+      filterBeta: 0.02,
+      warmupTolerance: 3,
+      missTolerance: 8,
     });
 
     const { renderer, scene, camera } = mindarThree;
@@ -361,31 +377,44 @@ async function startAR(event) {
       );
     }
 
+    let lastPointerTime = 0;
     const onPointerDown = (e) => {
       if (e.target && e.target.closest('button, a, select, input, .ar-page-switcher-bar, .ar-right-rail, .topbar')) {
         return;
       }
 
+      const now = performance.now();
+      if (now - lastPointerTime < 120) return;
+      lastPointerTime = now;
+
       const targetCanvas = mindarThree?.renderer?.domElement || container?.querySelector('canvas');
-      if (activeSceneModule && typeof activeSceneModule.handleTap === 'function' && targetCanvas) {
-        const hit = activeSceneModule.handleTap(e.clientX, e.clientY, camera, targetCanvas);
+      if (activeSceneModule && typeof activeSceneModule.handleTap === 'function' && targetCanvas && mindarThree?.camera) {
+        mindarThree.scene?.updateMatrixWorld?.(true);
+        const hit = activeSceneModule.handleTap(e.clientX, e.clientY, mindarThree.camera, targetCanvas);
         console.log('[AR Tap]', hit);
       }
     };
 
-    document.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    const tapElement = renderer.domElement || container;
+    tapElement.addEventListener('pointerdown', onPointerDown);
     cleanupPointerListener = () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      tapElement.removeEventListener('pointerdown', onPointerDown);
     };
 
     anchor.onTargetFound = () => {
+      if (targetLostTimer) {
+        clearTimeout(targetLostTimer);
+        targetLostTimer = null;
+      }
       setStatus(`Penanda ${activeScene.title} dikesan! Model AR aktif.`);
     };
 
     anchor.onTargetLost = () => {
-      setStatus(`Halakan kamera ke penanda ${activeScene.title}...`);
+      if (targetLostTimer) clearTimeout(targetLostTimer);
+      targetLostTimer = setTimeout(() => {
+        targetLostTimer = null;
+        setStatus(`Halakan kamera ke penanda ${activeScene.title}...`);
+      }, TARGET_LOST_GRACE_MS);
     };
 
     await mindarThree.start();
