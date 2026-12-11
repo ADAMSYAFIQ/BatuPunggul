@@ -1354,4 +1354,3 @@ export function setupScene10(options = {}) {
     }
   };
 }
-```[cite: 3]
