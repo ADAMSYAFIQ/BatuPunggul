@@ -12,7 +12,7 @@ const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 const STAND_UP_ROTATION_X = Math.PI / 2;
 
 // Smaller scale (closer to tutorial's compact proportions) prevents top-heavy wobble on an A5 marker
-const MODEL_SCALE = 1.0;
+const MODEL_SCALE = 6.0;
 
 const MODEL_FOLDER = './assets/models/';
 const CODING_FOLDER = './assets/coding/';
