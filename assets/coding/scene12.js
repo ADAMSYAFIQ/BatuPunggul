@@ -33,6 +33,27 @@ function createFogTexture() {
   return texture;
 }
 
+// White ring used for the "tap here" circle hint and the tap ripple
+function createRingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 // A small bird made of two triangle wings
 function createBird() {
   const geo = new THREE.BufferGeometry();
@@ -83,6 +104,8 @@ export function setupScene12(options = {}) {
     akiTalkClipName = null,
     idleClipNames = [],
     initialLang = 'murut',
+    showHint = true,
+    hintColor = 0xffc857,
     showMoralOnTap = true,
     moralDurationMs = 3200,
     // Calm morning mist and birds (replace the golden glow)
@@ -193,6 +216,97 @@ export function setupScene12(options = {}) {
         }
       }, 260);
     }, moralDurationMs);
+  }
+
+  /* ---------- 3D circle hint rings & tap ripple ---------- */
+
+  const ringTex = createRingTexture();
+  const hintRings = [];
+  let circleHintVisible = !!showHint;
+
+  function clearCircleHintRings() {
+    hintRings.forEach((h) => {
+      group.remove(h.sprite);
+      group.remove(h.ripple);
+      h.mat.dispose();
+      h.rippleMat.dispose();
+    });
+    hintRings.length = 0;
+  }
+
+  function addHintRingAt(x, y, z, idx) {
+    const color = new THREE.Color(hintColor);
+
+    const mat = new THREE.SpriteMaterial({
+      map: ringTex,
+      color,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.renderOrder = 10;
+    sprite.visible = circleHintVisible;
+    group.add(sprite);
+
+    const rippleMat = new THREE.SpriteMaterial({
+      map: ringTex,
+      color,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false
+    });
+    const ripple = new THREE.Sprite(rippleMat);
+    ripple.renderOrder = 11;
+    ripple.visible = false;
+    group.add(ripple);
+
+    hintRings.push({
+      sprite,
+      mat,
+      ripple,
+      rippleMat,
+      rippleT: -1,
+      x,
+      y,
+      z,
+      phase: idx * 0.9
+    });
+  }
+
+  function buildCircleHintRings() {
+    clearCircleHintRings();
+    if (!showHint) return;
+    group.updateMatrixWorld(true);
+    let idx = 0;
+
+    if (akiTargets.length > 0) {
+      const akiBox = new THREE.Box3();
+      akiTargets.forEach((m) => akiBox.expandByObject(m));
+      if (!akiBox.isEmpty()) {
+        const c = akiBox.getCenter(new THREE.Vector3());
+        const top = new THREE.Vector3(c.x, akiBox.max.y, c.z);
+        group.worldToLocal(top);
+        addHintRingAt(top.x, top.y + 0.06, top.z, idx++);
+      }
+    }
+
+    if (monumentTarget) {
+      addHintRingAt(monumentSpot.x, monumentSpot.y + 0.06, monumentSpot.z, idx++);
+    }
+
+    if (hintRings.length === 0) {
+      addHintRingAt(area.cx, area.minY + 0.25, area.cz, 0);
+    }
+  }
+
+  function triggerCircleRipple() {
+    circleHintVisible = false;
+    hintRings.forEach((h) => {
+      h.sprite.visible = false;
+      h.rippleT = 0;
+      h.ripple.visible = true;
+    });
   }
 
   /* ---------- Morning mist (low, pale and calm, same style as Scene 11) ---------- */
@@ -481,6 +595,7 @@ export function setupScene12(options = {}) {
 
       collectTargets(gltf.scene);
       fitToModel(gltf.scene);
+      buildCircleHintRings();
 
       console.log(
         '[Scene12] Animations in GLB:',
@@ -593,6 +708,7 @@ export function setupScene12(options = {}) {
   function setAkiTalking(forceState = null) {
     isAkiTalking = typeof forceState === 'boolean' ? forceState : !isAkiTalking;
     applyPoseState();
+    triggerCircleRipple();
     showMoralLine('aki');
 
     if (typeof onAkiTalkToggle === 'function') {
@@ -612,6 +728,7 @@ export function setupScene12(options = {}) {
     monumentPulseTotal = Math.max(0.5, duration);
     monumentPulseTimer = Math.max(monumentPulseTimer, monumentPulseTotal);
     scatterTimer = Math.max(scatterTimer, 3);
+    triggerCircleRipple();
     showMoralLine('monument');
   }
 
@@ -777,6 +894,30 @@ export function setupScene12(options = {}) {
     }
     if (scatterTimer > 0) scatterTimer = Math.max(0, scatterTimer - delta);
 
+    for (let i = 0; i < hintRings.length; i++) {
+      const h = hintRings[i];
+      h.sprite.visible = circleHintVisible;
+      if (circleHintVisible) {
+        const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3 + h.phase);
+        const s = 0.1 * area.size * (0.85 + 0.25 * pulse);
+        h.sprite.scale.set(s, s, 1);
+        h.sprite.position.set(h.x, h.y, h.z);
+        h.mat.opacity = 0.5 + 0.4 * pulse;
+      }
+      if (h.rippleT >= 0) {
+        h.rippleT += delta;
+        const p = Math.min(1, h.rippleT / 0.6);
+        const s = 0.1 * area.size * (0.8 + 1.8 * p);
+        h.ripple.scale.set(s, s, 1);
+        h.ripple.position.set(h.x, h.y, h.z);
+        h.rippleMat.opacity = (1 - p) * 0.8;
+        if (p >= 1) {
+          h.rippleT = -1;
+          h.ripple.visible = false;
+        }
+      }
+    }
+
     const width = area.maxX - area.minX;
     const depth = area.maxZ - area.minZ;
     for (let i = 0; i < mistCount; i++) {
@@ -834,6 +975,9 @@ export function setupScene12(options = {}) {
       moralEl = null;
     }
 
+    clearCircleHintRings();
+    ringTex.dispose();
+
     narrationAudio.pause();
     narrationAudio.removeAttribute('src');
     narrationAudio.load();
@@ -887,3 +1031,4 @@ export function setupScene12(options = {}) {
     }
   };
 }
+```[cite: 5, 6]
