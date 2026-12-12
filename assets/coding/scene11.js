@@ -28,6 +28,27 @@ function createFogTexture() {
   return texture;
 }
 
+// White ring used for the "brush/tap here" circle hint and the tap ripple
+function createRingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 // A small bird made of two triangle wings
 function createBird() {
   const geo = new THREE.BufferGeometry();
@@ -51,6 +72,12 @@ function rgb(hex) {
   return [c.r, c.g, c.b];
 }
 
+const DEFAULT_HINT_TEXT = {
+  murut: 'Sapukan / ketuk kabus untuk melihat Batu Punggul!',
+  bm: 'Sapukan / ketuk kabus untuk melihat Batu Punggul!',
+  eng: 'Swipe or tap the mist to reveal Batu Punggul!'
+};
+
 export function setupScene11(options = {}) {
   const {
     modelPath = './assets/models/scene11.glb',
@@ -62,6 +89,10 @@ export function setupScene11(options = {}) {
     fogMorningColor = 0xd3d6e6, // pale grey-lavender morning mist
     autoClearThreshold = 0.5, // rub away this much of the mist and the rest lifts by itself
     dimUnderSmoke = 0.6, // how dark the model is while it is hidden (1 = no change)
+    showHint = true,
+    hintColor = 0xffc857,
+    showHintMessage = true,
+    hintText = {},
     // Sound. If a file is missing, a simple generated sound is used instead.
     mistAudioPath = './assets/audio/mist.mp3', // misty phase, fades out as the mist lifts
     forestAudioPath = './assets/audio/forest.mp3', // morning forest, fades in as the mist lifts
@@ -100,6 +131,158 @@ export function setupScene11(options = {}) {
   let focus = []; // pillar positions that the mist clings to
   const emissiveMats = []; // model materials that fade up once the mist lifts
 
+  /* ---------- Hint message & 3D circle rings ---------- */
+
+  const hintMessages = { ...DEFAULT_HINT_TEXT, ...hintText };
+  let hintEl = null;
+  let hintDismissed = false;
+  let hintShown = false;
+  let hintLang = '';
+
+  function ensureHintEl() {
+    if (!showHintMessage || typeof document === 'undefined') return null;
+    if (hintEl) return hintEl;
+    const host =
+      document.getElementById('ar-container') ||
+      document.getElementById('viewer-3d-stage') ||
+      document.body;
+    hintEl = document.createElement('div');
+    hintEl.className = 'scene11-hint-badge';
+    Object.assign(hintEl.style, {
+      position: 'fixed',
+      top: '76px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      maxWidth: 'min(92vw, 420px)',
+      background: 'rgba(15, 23, 42, 0.94)',
+      color: '#ffffff',
+      padding: '10px 18px',
+      borderRadius: '999px',
+      border: '2px solid #ffc857',
+      fontFamily: 'sans-serif',
+      fontSize: '14px',
+      fontWeight: '700',
+      lineHeight: '1.3',
+      textAlign: 'center',
+      zIndex: '35',
+      display: 'none',
+      opacity: '0',
+      transition: 'opacity 0.25s ease',
+      pointerEvents: 'none',
+      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
+    });
+    host.appendChild(hintEl);
+    return hintEl;
+  }
+
+  function renderHint() {
+    const el = ensureHintEl();
+    if (!el) return;
+    const lang = typeof currentLang === 'string' ? currentLang : initialLang;
+    const shouldShow = !hintDismissed;
+    if (shouldShow !== hintShown || lang !== hintLang) {
+      hintShown = shouldShow;
+      hintLang = lang;
+      el.textContent = hintMessages[lang] || hintMessages.bm || hintMessages.eng || '';
+      if (shouldShow) {
+        el.style.display = 'block';
+        requestAnimationFrame(() => {
+          if (hintEl && hintShown) hintEl.style.opacity = '1';
+        });
+      } else {
+        el.style.opacity = '0';
+        setTimeout(() => {
+          if (hintEl && !hintShown) el.style.display = 'none';
+        }, 260);
+      }
+    }
+  }
+
+  const ringTex = createRingTexture();
+  const hintRings = [];
+  let circleHintVisible = !!showHint;
+
+  function clearCircleHintRings() {
+    hintRings.forEach((h) => {
+      spin.remove(h.sprite);
+      spin.remove(h.ripple);
+      h.mat.dispose();
+      h.rippleMat.dispose();
+    });
+    hintRings.length = 0;
+  }
+
+  function buildCircleHintRings() {
+    clearCircleHintRings();
+    if (!showHint) return;
+    const ringColor = new THREE.Color(hintColor);
+    const points = focus.length > 0 ? focus : [{ cx: area.cx, cz: area.cz, maxY: area.fogTop }];
+
+    points.forEach((pt, idx) => {
+      const mat = new THREE.SpriteMaterial({
+        map: ringTex,
+        color: ringColor,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.renderOrder = 10;
+      sprite.visible = circleHintVisible;
+      spin.add(sprite);
+
+      const rippleMat = new THREE.SpriteMaterial({
+        map: ringTex,
+        color: ringColor,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false
+      });
+      const ripple = new THREE.Sprite(rippleMat);
+      ripple.renderOrder = 11;
+      ripple.visible = false;
+      spin.add(ripple);
+
+      hintRings.push({
+        sprite,
+        mat,
+        ripple,
+        rippleMat,
+        rippleT: -1,
+        x: pt.cx,
+        y: (typeof pt.maxY === 'number' ? pt.maxY : area.fogTop) + 0.06,
+        z: pt.cz,
+        phase: idx * 0.9
+      });
+    });
+  }
+
+  function triggerCircleRipple() {
+    circleHintVisible = false;
+    hintRings.forEach((h) => {
+      h.sprite.visible = false;
+      h.rippleT = 0;
+      h.ripple.visible = true;
+    });
+  }
+
+  function dismissHints() {
+    hintDismissed = true;
+    renderHint();
+    triggerCircleRipple();
+  }
+
+  function setHintVisible(visible = true) {
+    hintDismissed = !visible;
+    circleHintVisible = !!visible && showHint;
+    if (!visible) {
+      hintRings.forEach((h) => {
+        h.sprite.visible = false;
+      });
+    }
+    renderHint();
+  }
+
   /* ---------- 1. Load the Scene 11 environment ---------- */
 
   const loader = new GLTFLoader();
@@ -115,6 +298,7 @@ export function setupScene11(options = {}) {
       }
       spin.add(gltf.scene);
       fitToModel(gltf.scene);
+      buildCircleHintRings();
 
       // Models exported from Blender often use only an emissive texture, which
       // lights do not affect, so the fade-up is applied to those materials directly.
@@ -241,6 +425,7 @@ export function setupScene11(options = {}) {
   }
 
   function clearSmoke() {
+    dismissHints();
     if (targetClear < 0.99) playReveal();
     targetClear = 1;
     notifySmokeState();
@@ -349,6 +534,46 @@ export function setupScene11(options = {}) {
   let wipeUntil = 0;
   let gestureCleanup = null;
 
+  function wipeFromScreenCoords(clientX, clientY, domElement, camera) {
+    if (!domElement || !camera) return;
+    const rect = domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, camera);
+    spin.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(spin.matrixWorld).invert();
+    ray.ray.applyMatrix4(inv);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(area.minY + area.fogTop) / 2);
+    const hit = new THREE.Vector3();
+    if (ray.ray.intersectPlane(plane, hit)) {
+      wipePoint.copy(hit);
+      wipeUntil = performance.now() + 180;
+    }
+  }
+
+  function handleTap(clientX, clientY, camera, domElement) {
+    if (disposed || !camera || !domElement) return 'none';
+    startAmbience();
+    if (targetClear < 0.5) {
+      dismissHints();
+      wipeFromScreenCoords(clientX, clientY, domElement, camera);
+      const radius = 0.22 * area.size;
+      for (let i = 0; i < smokeCount; i++) {
+        const dx = fogPositions[i * 3] - wipePoint.x;
+        const dz = fogPositions[i * 3 + 2] - wipePoint.z;
+        if (dx * dx + dz * dz < radius * radius) {
+          wiped[i] = Math.min(1, wiped[i] + 0.45);
+        }
+      }
+      return 'mist_wipe';
+    }
+    return 'none';
+  }
+
   // Before the reveal: one finger brushes the mist away.
   // After the reveal: one finger rotates, two fingers pinch to zoom.
   function attachGestures(domElement, camera) {
@@ -357,11 +582,6 @@ export function setupScene11(options = {}) {
     const pointers = new Map();
     let startDist = 0;
     let startScale = 1;
-    const ndc = new THREE.Vector2();
-    const ray = new THREE.Raycaster();
-    const inv = new THREE.Matrix4();
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const hit = new THREE.Vector3();
 
     domElement.style.touchAction = 'none';
 
@@ -370,32 +590,20 @@ export function setupScene11(options = {}) {
       return Math.hypot(p1.x - p2.x, p1.y - p2.y);
     }
 
-    function wipeFrom(e) {
-      const rect = domElement.getBoundingClientRect();
-      ndc.set(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      ray.setFromCamera(ndc, camera);
-      spin.updateMatrixWorld(true);
-      inv.copy(spin.matrixWorld).invert();
-      ray.ray.applyMatrix4(inv); // into the mist's own coordinates
-      plane.constant = -(area.minY + area.fogTop) / 2;
-      if (ray.ray.intersectPlane(plane, hit)) {
-        wipePoint.copy(hit);
-        wipeUntil = performance.now() + 150;
-      }
-    }
-
     function onDown(e) {
       startAmbience(); // browsers only allow sound after a touch
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (domElement.setPointerCapture) domElement.setPointerCapture(e.pointerId);
+      if (domElement.setPointerCapture) {
+        try {
+          domElement.setPointerCapture(e.pointerId);
+        } catch {}
+      }
       if (pointers.size === 2) {
         startDist = pinchDistance();
         startScale = spin.scale.x;
       } else if (pointers.size === 1 && targetClear < 0.5) {
-        wipeFrom(e);
+        dismissHints();
+        wipeFromScreenCoords(e.clientX, e.clientY, domElement, camera);
       }
     }
 
@@ -412,8 +620,12 @@ export function setupScene11(options = {}) {
           spin.scale.setScalar(s);
         }
       } else if (pointers.size === 1) {
-        if (targetClear < 0.5) wipeFrom(e);
-        else spin.rotation.y += dx * 0.01;
+        if (targetClear < 0.5) {
+          dismissHints();
+          wipeFromScreenCoords(e.clientX, e.clientY, domElement, camera);
+        } else {
+          spin.rotation.y += dx * 0.01;
+        }
       }
     }
 
@@ -438,10 +650,6 @@ export function setupScene11(options = {}) {
 
   /* ---------- Sound effects ---------- */
 
-  // Layers: the mist sound fades out as the mist lifts, the forest fades in, and the
-  // river runs underneath all the time (quiet in the mist, clearer in the morning).
-  // A soft rustle follows the finger while brushing, and a gentle swell plays
-  // when the mist lifts.
   let ctx = null;
   let master = null;
   let soundStarted = false;
@@ -450,8 +658,8 @@ export function setupScene11(options = {}) {
   let soundTick = 0;
   let nextDrip = 1;
   let nextChirp = 1;
-  const fileData = { mist: null, forest: null, river: null, reveal: null }; // raw bytes, if the files exist
-  const buffers = { mist: null, forest: null, river: null, reveal: null }; // decoded files
+  const fileData = { mist: null, forest: null, river: null, reveal: null };
+  const buffers = { mist: null, forest: null, river: null, reveal: null };
   const nodes = {};
 
   function loadSoundFile(key, path) {
@@ -493,7 +701,6 @@ export function setupScene11(options = {}) {
     return src;
   }
 
-  // Generated wind: low filtered noise that slowly swells and fades
   function buildWind(dest) {
     const src = ctx.createBufferSource();
     src.buffer = noiseBuffer;
@@ -516,7 +723,6 @@ export function setupScene11(options = {}) {
     lfo.start();
   }
 
-  // Generated calm river: soft band of noise
   function buildRiver(dest) {
     const src = ctx.createBufferSource();
     src.buffer = noiseBuffer;
@@ -533,7 +739,6 @@ export function setupScene11(options = {}) {
     src.start();
   }
 
-  // Soft rustle that follows the finger while brushing the mist
   function buildBrush() {
     const src = ctx.createBufferSource();
     src.buffer = noiseBuffer;
@@ -589,7 +794,6 @@ export function setupScene11(options = {}) {
     }
   }
 
-  // A gentle swell of air when the mist lifts
   function playReveal() {
     if (!ctx || !master || disposed) return;
     const t = ctx.currentTime;
@@ -618,7 +822,6 @@ export function setupScene11(options = {}) {
     src.stop(t + 2.1);
   }
 
-  // Must be called from a touch or click (the first touch on the scene does this)
   async function startAmbience() {
     if (disposed || soundStarted) return;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -633,7 +836,7 @@ export function setupScene11(options = {}) {
 
     const c = ctx;
     buffers.mist = await decodeFile('mist', c);
-    if (disposed || ctx !== c) return; // the scene was left while the sounds were loading
+    if (disposed || ctx !== c) return;
     buffers.forest = await decodeFile('forest', c);
     if (disposed || ctx !== c) return;
     buffers.river = await decodeFile('river', c);
@@ -672,7 +875,6 @@ export function setupScene11(options = {}) {
   function updateSound(delta, clear, brushing) {
     if (!ctx || !nodes.brushGain || !nodes.mistGain || !nodes.forestGain || !nodes.riverGain) return;
 
-    // Generated drips and chirps (only if there is no recorded file for that layer)
     const mistLevel = 1 - smoothstep(0, 0.8, clear);
     const forestLevel = smoothstep(0.25, 1, clear);
     const riverLevel = 0.3 + 0.7 * smoothstep(0.1, 1, clear);
@@ -687,7 +889,6 @@ export function setupScene11(options = {}) {
       nextChirp = 0.8 + Math.random() * 2.5;
     }
 
-    // Levels are updated about ten times a second
     soundTick += delta;
     if (soundTick < 0.1) return;
     soundTick = 0;
@@ -715,6 +916,7 @@ export function setupScene11(options = {}) {
   let currentLang = audioFiles[initialLang] ? initialLang : 'murut';
   const narrationAudio = new Audio(audioFiles[currentLang]);
   narrationAudio.preload = 'auto';
+  renderHint();
 
   function notifyAudioState(state) {
     if (typeof onAudioStateChange === 'function') {
@@ -746,6 +948,7 @@ export function setupScene11(options = {}) {
     startAmbience();
     const wasPlaying = !narrationAudio.paused;
     currentLang = lang;
+    renderHint();
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -785,13 +988,13 @@ export function setupScene11(options = {}) {
     if (disposed) return;
     const delta = Math.min(Math.max(elapsedTime - prevElapsed, 0), 0.05);
     prevElapsed = elapsedTime;
-    const unit = area.size / 1.8; // scales speeds to the size of the plane
+    const unit = area.size / 1.8;
 
-    // Smoothly move between misty and lifted
+    renderHint();
+
     smokeClear += (targetClear - smokeClear) * Math.min(1, delta * 1.5);
     const clear = smokeClear;
 
-    // Light and model fade up gently as the mist lifts (no glow, never brighter than normal)
     revealLight.intensity = 1.6 + clear * 0.8;
     revealLight.color.lerpColors(stormLight, dayLight, clear);
     const brightness = dimUnderSmoke + (1 - dimUnderSmoke) * clear;
@@ -799,8 +1002,7 @@ export function setupScene11(options = {}) {
       em.mat.emissiveIntensity = em.intensity * brightness;
     });
 
-    // ----- Mist: drifts slowly, clings to the pillars, and lifts from the top down -----
-    const lift = 1 - clear * 1.25; // height above which the mist has already gone
+    const lift = 1 - clear * 1.25;
     const wipeActive = performance.now() < wipeUntil;
     const wipeR = 0.16 * area.size;
     const refill = refillTimer > 0 ? 0.8 : 0.03;
@@ -818,19 +1020,16 @@ export function setupScene11(options = {}) {
       let z;
 
       if (fogAnchor[i] >= 0) {
-        // Mist wrapped around a pillar, turning very slowly
         const f = focus[fogAnchor[i]];
         fogAngle[i] += fogOrbit[i] * delta;
         const r = fogRadius[i] * (1 + 0.12 * Math.sin(elapsedTime * 0.3 + seed));
         x = f.cx + Math.cos(fogAngle[i]) * r;
         z = f.cz + Math.sin(fogAngle[i]) * r * 0.8;
       } else {
-        // Mist lying across the plane, drifting sideways with a gentle swirl
         x = fogPositions[k];
         z = fogPositions[k + 2];
         x += (Math.cos(elapsedTime * 0.18 + seed) * 0.03 + 0.025 * spd) * unit * delta;
         z += Math.sin(elapsedTime * 0.15 + seed * 1.7) * 0.03 * unit * delta;
-        // Wrap around the edges so the mist flows on without popping
         if (x > area.maxX) x -= width;
         else if (x < area.minX) x += width;
         if (z > area.maxZ) z -= depth;
@@ -842,7 +1041,6 @@ export function setupScene11(options = {}) {
       fogPositions[k + 1] = y;
       fogPositions[k + 2] = z;
 
-      // Brushing: puffs near the finger fade out, then slowly drift back
       if (wipeActive) {
         const wx = x - wipePoint.x;
         const wz = z - wipePoint.z;
@@ -853,7 +1051,6 @@ export function setupScene11(options = {}) {
       if (targetClear < 0.5) wiped[i] = Math.max(0, wiped[i] - refill * delta);
       wipedSum += wiped[i];
 
-      // Lifting: high mist thins out first, a low valley mist stays behind
       let visible = 1 - smoothstep(lift, lift + 0.25, h);
       visible = Math.max(visible, 0.12 * (1 - h) * clear);
 
@@ -864,7 +1061,6 @@ export function setupScene11(options = {}) {
             smoothstep(0, 0.1 * depth, Math.min(z - area.minZ, area.maxZ - z));
       fogColors[i * 4 + 3] = 0.55 * visible * (1 - wiped[i]) * edgeFade * (1 - 0.4 * h);
 
-      // Colour: storm purple or blue-grey, easing to pale morning mist as it lifts
       const tint = 0.5 + 0.5 * Math.sin(seed * 3);
       const mix = clear * (0.55 + 0.45 * h);
       for (let c = 0; c < 3; c++) {
@@ -875,7 +1071,6 @@ export function setupScene11(options = {}) {
     fogPosAttr.needsUpdate = true;
     fogColAttr.needsUpdate = true;
 
-    // Progress of the brushing, and lift everything once enough is gone
     const progress = wipedSum / smokeCount;
     if (typeof onWipeProgress === 'function' && Math.abs(progress - lastProgress) > 0.01) {
       lastProgress = progress;
@@ -885,9 +1080,32 @@ export function setupScene11(options = {}) {
       clearSmoke();
     }
 
+    for (let i = 0; i < hintRings.length; i++) {
+      const h = hintRings[i];
+      h.sprite.visible = circleHintVisible && targetClear < 0.5;
+      if (h.sprite.visible) {
+        const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3 + h.phase);
+        const s = 0.12 * area.size * (0.85 + 0.25 * pulse);
+        h.sprite.scale.set(s, s, 1);
+        h.sprite.position.set(h.x, h.y, h.z);
+        h.mat.opacity = 0.5 + 0.4 * pulse;
+      }
+      if (h.rippleT >= 0) {
+        h.rippleT += delta;
+        const p = Math.min(1, h.rippleT / 0.6);
+        const s = 0.12 * area.size * (0.8 + 1.8 * p);
+        h.ripple.scale.set(s, s, 1);
+        h.ripple.position.set(h.x, h.y, h.z);
+        h.rippleMat.opacity = (1 - p) * 0.8;
+        if (p >= 1) {
+          h.rippleT = -1;
+          h.ripple.visible = false;
+        }
+      }
+    }
+
     updateSound(delta, clear, wipeActive);
 
-    // Birds circle above the pillars once the mist has lifted
     birds.forEach((bd) => {
       bd.bird.visible = clear > 0.3;
       if (!bd.bird.visible) return;
@@ -919,7 +1137,15 @@ export function setupScene11(options = {}) {
     narrationAudio.removeAttribute('src');
     narrationAudio.load();
 
-    // Put the model's materials back the way they were
+    clearCircleHintRings();
+    ringTex.dispose();
+
+    if (hintEl && hintEl.parentNode) {
+      hintEl.parentNode.removeChild(hintEl);
+      hintEl = null;
+    }
+    hintShown = false;
+
     emissiveMats.forEach((em) => {
       em.mat.emissiveIntensity = em.intensity;
     });
@@ -946,9 +1172,11 @@ export function setupScene11(options = {}) {
     clearSmoke,
     summonSmoke,
     toggleSmokeReveal,
+    handleTap,
+    setHintVisible,
     attachGestures,
     dispose,
-    startAmbience, // call from a button or tap if you are not using attachGestures
+    startAmbience,
     stopAllAudio,
     audioController: {
       setLanguage,
@@ -959,3 +1187,4 @@ export function setupScene11(options = {}) {
     }
   };
 }
+```[cite: 6]
