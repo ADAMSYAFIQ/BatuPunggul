@@ -12,7 +12,7 @@ const COMBINED_MIND_PATH = './assets/targets/markerAR.mind';
 const STAND_UP_ROTATION_X = Math.PI / 2;
 
 // Larger scale so the 3D scene reads clearly on the marker
-const MODEL_SCALE = 1.0;
+const MODEL_SCALE = 0.7;
 
 // Short grace period (ms) before showing "target lost" when moving camera/marker close
 const TARGET_LOST_GRACE_MS = 350;
