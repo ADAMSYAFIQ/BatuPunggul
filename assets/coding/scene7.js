@@ -203,34 +203,38 @@ export function setupScene7(options = {}) {
   let hintBoxShown = false;
   let hintBoxLang = '';
 
-  function ensureHintBox() {
+ function ensureHintBox() {
     if (!showHintMessage || typeof document === 'undefined') return null;
     if (hintBox) return hintBox;
+    const host =
+      document.getElementById('ar-container') ||
+      document.getElementById('viewer-3d-stage') ||
+      document.body;
     hintBox = document.createElement('div');
     Object.assign(hintBox.style, {
       position: 'fixed',
+      top: '76px',
       left: '50%',
-      bottom: '18px',
       transform: 'translateX(-50%)',
       maxWidth: 'min(92vw, 420px)',
       background: 'rgba(15, 23, 42, 0.94)',
       color: '#ffffff',
       padding: '10px 18px',
       borderRadius: '999px',
-      border: '2px solid #4ade80',
+      border: '2px solid #ffc857',
       fontFamily: 'sans-serif',
       fontSize: '15px',
       fontWeight: 'bold',
       lineHeight: '1.3',
       textAlign: 'center',
-      zIndex: '30',
+      zIndex: '35',
       display: 'none',
       opacity: '0',
       transition: 'opacity 0.3s',
       pointerEvents: 'none',
       boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
     });
-    document.body.appendChild(hintBox);
+    host.appendChild(hintBox);
     return hintBox;
   }
 
