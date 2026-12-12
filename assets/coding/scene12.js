@@ -51,6 +51,21 @@ function createBird() {
   return bird;
 }
 
+const MORAL_LINES = {
+  murut: {
+    aki: 'Dengari nasihat & hormati alam sekitar.',
+    monument: 'Jangan menyakiti haiwan, hormatilah alam!'
+  },
+  bm: {
+    aki: 'Dengar nasihat & berfikir sebelum bertindak.',
+    monument: 'Jangan menyakiti haiwan, hormatilah alam!'
+  },
+  eng: {
+    aki: 'Listen to wise advice & think before acting.',
+    monument: 'Do not harm animals; respect nature!'
+  }
+};
+
 export function setupScene12(options = {}) {
   const {
     modelPath = './assets/models/scene12.glb',
@@ -68,6 +83,8 @@ export function setupScene12(options = {}) {
     akiTalkClipName = null,
     idleClipNames = [],
     initialLang = 'murut',
+    showMoralOnTap = true,
+    moralDurationMs = 3200,
     // Calm morning mist and birds (replace the golden glow)
     mistCount = 140,
     mistSize = 0.26,
@@ -109,6 +126,75 @@ export function setupScene12(options = {}) {
   // Size of the plane (fitted to the model once it loads)
   const area = { minX: -0.9, maxX: 0.9, minZ: -0.9, maxZ: 0.9, minY: 0.33, maxY: 1.6, size: 1.8 };
 
+  /* ---------- Brief moral callout on tap ---------- */
+
+  let moralEl = null;
+  let moralHideTimer = null;
+  let lastMoralKind = 'monument';
+
+  function ensureMoralEl() {
+    if (!showMoralOnTap || typeof document === 'undefined') return null;
+    if (moralEl) return moralEl;
+    const host =
+      document.getElementById('ar-container') ||
+      document.getElementById('viewer-3d-stage') ||
+      document.body;
+    moralEl = document.createElement('div');
+    moralEl.className = 'scene12-moral-pill';
+    Object.assign(moralEl.style, {
+      position: 'fixed',
+      top: '76px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      maxWidth: 'min(90vw, 420px)',
+      padding: '8px 16px',
+      borderRadius: '999px',
+      background: 'rgba(20, 28, 24, 0.9)',
+      border: '1.5px solid rgba(190, 242, 100, 0.75)',
+      color: '#f7fee7',
+      fontFamily: 'sans-serif',
+      fontSize: '13px',
+      fontWeight: '700',
+      lineHeight: '1.3',
+      textAlign: 'center',
+      zIndex: '35',
+      pointerEvents: 'none',
+      opacity: '0',
+      display: 'none',
+      transition: 'opacity 0.25s ease',
+      boxShadow: '0 6px 18px rgba(0, 0, 0, 0.32)'
+    });
+    host.appendChild(moralEl);
+    return moralEl;
+  }
+
+  function getMoralText(kind, lang) {
+    const bucket = MORAL_LINES[lang] || MORAL_LINES.bm || MORAL_LINES.eng;
+    return bucket[kind] || bucket.monument;
+  }
+
+  function showMoralLine(kind = lastMoralKind) {
+    if (!showMoralOnTap || disposed) return;
+    lastMoralKind = kind;
+    const el = ensureMoralEl();
+    if (!el) return;
+    el.textContent = getMoralText(kind, currentLang);
+    el.style.display = 'block';
+    requestAnimationFrame(() => {
+      if (moralEl && !disposed) moralEl.style.opacity = '1';
+    });
+    if (moralHideTimer) clearTimeout(moralHideTimer);
+    moralHideTimer = setTimeout(() => {
+      if (!moralEl || disposed) return;
+      moralEl.style.opacity = '0';
+      setTimeout(() => {
+        if (moralEl && moralEl.style.opacity === '0') {
+          moralEl.style.display = 'none';
+        }
+      }, 260);
+    }, moralDurationMs);
+  }
+
   /* ---------- Morning mist (low, pale and calm, same style as Scene 11) ---------- */
 
   const fogTexture = createFogTexture();
@@ -148,7 +234,6 @@ export function setupScene12(options = {}) {
     vertexColors: true,
     depthWrite: false
   });
-  // Very large points are cut off by some phone GPUs, so cap the size on screen
   mistMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <logdepthbuf_vertex>',
@@ -225,13 +310,9 @@ export function setupScene12(options = {}) {
   function applyPoseState() {
     if (!mixer) return;
 
-    // 1. Dog plays sit animation
     dogSitActions.forEach((act) => activateSit(act));
-
-    // 2. Everyone other than Aki Solongan and dog plays idle
     otherIdleActions.forEach((act) => activateLoop(act, 1.0));
 
-    // 3. Aki Solongan: idle by default, talk animation when clicked/toggled
     if (isAkiTalking && akiTalkActions.length > 0) {
       akiIdleActions.forEach((act) => deactivateAction(act));
       akiTalkActions.forEach((act) => activateLoop(act, 1.0));
@@ -258,7 +339,6 @@ export function setupScene12(options = {}) {
     return false;
   }
 
-  // If no object is named like the monument, the tallest upright object that is not a character is used
   function findTallestObject(root) {
     let kids = root.children.slice();
     while (kids.length === 1 && kids[0].children.length) kids = kids[0].children.slice();
@@ -275,7 +355,7 @@ export function setupScene12(options = {}) {
       const box = new THREE.Box3().setFromObject(k);
       if (box.isEmpty()) return;
       const size = box.getSize(new THREE.Vector3());
-      const flat = size.y < 0.4 * Math.max(size.x, size.z); // the ground slab is flat
+      const flat = size.y < 0.4 * Math.max(size.x, size.z);
       if (!flat && size.y > bestHeight) {
         bestHeight = size.y;
         best = k;
@@ -338,7 +418,6 @@ export function setupScene12(options = {}) {
       }
     }
 
-    // The monument: where it is, and which materials brighten when it is tapped
     monumentMats.length = 0;
     if (monumentTarget) {
       const box = new THREE.Box3().setFromObject(monumentTarget);
@@ -475,8 +554,6 @@ export function setupScene12(options = {}) {
             lower.includes('chat');
           const isIdle = lower.includes('idle') || lower.includes('dle');
 
-          // Any clip named "sit" (even without "dog" in the clip or bone name) goes to dogSitActions
-          // unless it clearly belongs to Aki or another character
           if (isSitClip && !mentionsAki && !mentionsOtherChar) {
             dogSitActions.push(action);
           } else if (mentionsDog && !isIdle) {
@@ -516,6 +593,7 @@ export function setupScene12(options = {}) {
   function setAkiTalking(forceState = null) {
     isAkiTalking = typeof forceState === 'boolean' ? forceState : !isAkiTalking;
     applyPoseState();
+    showMoralLine('aki');
 
     if (typeof onAkiTalkToggle === 'function') {
       onAkiTalkToggle(isAkiTalking);
@@ -530,21 +608,19 @@ export function setupScene12(options = {}) {
     return isAkiTalking;
   }
 
-  // The monument brightens for a moment and the birds fly up
   function pulseMonument(duration = 1.1) {
     monumentPulseTotal = Math.max(0.5, duration);
     monumentPulseTimer = Math.max(monumentPulseTimer, monumentPulseTotal);
     scatterTimer = Math.max(scatterTimer, 3);
+    showMoralLine('monument');
   }
 
-  // Raycaster for tapping Aki Solongan or the monument
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
 
   function handleTap(clientX, clientY, camera, domElement) {
     if (!camera || !domElement) return 'none';
 
-    // Browsers only allow sound after a tap, so start the forest sound here if it was blocked
     if (autoPlayForest && forestAudio.paused) playAmbient();
 
     const rect = domElement.getBoundingClientRect();
@@ -632,6 +708,9 @@ export function setupScene12(options = {}) {
   function setLanguage(lang, autoPlay = true) {
     if (!audioFiles[lang]) return;
     currentLang = lang;
+    if (moralEl && moralEl.style.display === 'block') {
+      moralEl.textContent = getMoralText(lastMoralKind, currentLang);
+    }
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -683,7 +762,6 @@ export function setupScene12(options = {}) {
       mixer.update(delta);
     }
 
-    // Tapping the monument: the rock itself brightens for a moment (no glow aura)
     if (monumentPulseTimer > 0) {
       monumentPulseTimer = Math.max(0, monumentPulseTimer - delta);
       const p = 1 - monumentPulseTimer / monumentPulseTotal;
@@ -699,7 +777,6 @@ export function setupScene12(options = {}) {
     }
     if (scatterTimer > 0) scatterTimer = Math.max(0, scatterTimer - delta);
 
-    // Low pale mist drifting across the plane
     const width = area.maxX - area.minX;
     const depth = area.maxZ - area.minZ;
     for (let i = 0; i < mistCount; i++) {
@@ -726,7 +803,6 @@ export function setupScene12(options = {}) {
     mistPosAttr.needsUpdate = true;
     mistColAttr.needsUpdate = true;
 
-    // Birds circle above the monument and fly higher and faster when it is tapped
     const scattering = scatterTimer > 0;
     birds.forEach((bd) => {
       bd.angle += bd.speed * (scattering ? 2.2 : 1) * delta;
@@ -748,6 +824,15 @@ export function setupScene12(options = {}) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+
+    if (moralHideTimer) {
+      clearTimeout(moralHideTimer);
+      moralHideTimer = null;
+    }
+    if (moralEl && moralEl.parentNode) {
+      moralEl.parentNode.removeChild(moralEl);
+      moralEl = null;
+    }
 
     narrationAudio.pause();
     narrationAudio.removeAttribute('src');
