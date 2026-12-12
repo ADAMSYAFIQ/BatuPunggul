@@ -1187,4 +1187,4 @@ export function setupScene11(options = {}) {
     }
   };
 }
-```[cite: 6]
+
