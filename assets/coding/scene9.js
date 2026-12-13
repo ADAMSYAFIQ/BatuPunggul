@@ -39,7 +39,8 @@ export function setupScene9(options = {}) {
     modelPath = './assets/models/scene9.glb',
     groundY = 0,
     runDirection = [0, 0, 1],
-    runSpeed = 0.08,
+    dogChickenSpeed = 0.14,
+    maxTravelDistance = null,
     runKeywords = [
       'canine_000002',
       'bird_000005',
@@ -58,6 +59,19 @@ export function setupScene9(options = {}) {
       'scurry'
     ],
     idleKeywords = ['dle', 'idle', 'sit', 'stand', 'rest', 'sleep'],
+    dogChickenKeywords = [
+      'dog',
+      'puppy',
+      'hound',
+      'anjing',
+      'canine',
+      'chicken',
+      'hen',
+      'rooster',
+      'chick',
+      'ayam',
+      'bird'
+    ],
     rainCount = 500,
     rainSize = 0.085,
     rainHeightOffset = 0.35,
@@ -74,6 +88,7 @@ export function setupScene9(options = {}) {
   let disposed = false;
   let isRunning = false;
   let mixer = null;
+  let loopDistance = typeof maxTravelDistance === 'number' ? maxTravelDistance : 0.6;
 
   const group = new THREE.Group();
   const contentRoot = new THREE.Group();
@@ -86,6 +101,7 @@ export function setupScene9(options = {}) {
   const runActions = [];
   const idleActions = [];
   const hitMeshes = [];
+  const dogChickenEntries = [];
 
   const bounds = {
     minX: -0.75,
@@ -132,18 +148,30 @@ export function setupScene9(options = {}) {
   rainPoints.renderOrder = 15;
   group.add(rainPoints);
 
-  function fitRainBounds(obj) {
+  function fitBoundsAndTravelLimit(obj) {
     group.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
     if (box.isEmpty()) return;
 
     const min = group.worldToLocal(box.min.clone());
     const max = group.worldToLocal(box.max.clone());
+    const size = new THREE.Vector3(
+      Math.max(0.1, max.x - min.x),
+      Math.max(0.1, max.y - min.y),
+      Math.max(0.1, max.z - min.z)
+    );
+
+    if (typeof maxTravelDistance !== 'number') {
+      const spanAlongDir =
+        Math.abs(moveDir.x) * size.x + Math.abs(moveDir.z) * size.z;
+      loopDistance = Math.max(0.25, spanAlongDir * 0.45);
+    }
+
     const cx = (min.x + max.x) * 0.5;
     const cz = (min.z + max.z) * 0.5;
-    const w = Math.max(0.85, (max.x - min.x) * 1.35);
-    const d = Math.max(0.85, (max.z - min.z) * 1.35);
-    const h = Math.max(0.8, (max.y - min.y) * 1.3 + rainExtraHeight);
+    const w = Math.max(0.85, size.x * 1.35);
+    const d = Math.max(0.85, size.z * 1.35);
+    const h = Math.max(0.8, size.y * 1.3 + rainExtraHeight);
 
     bounds.minX = cx - w * 0.5;
     bounds.maxX = cx + w * 0.5;
@@ -213,7 +241,7 @@ export function setupScene9(options = {}) {
     notifyAudio('stopped');
   }
 
-  /* ---------- Animations & Character Detection ---------- */
+  /* ---------- Animations & Dog/Chicken Detection ---------- */
   function setActionActive(action, active, timeScale = 1) {
     if (active) {
       action.enabled = true;
@@ -243,11 +271,45 @@ export function setupScene9(options = {}) {
     }
   }
 
+  function isDogOrChicken(obj) {
+    let cur = obj;
+    while (cur) {
+      const name = (cur.name || '').toLowerCase();
+      if (dogChickenKeywords.some((k) => name.includes(k))) return true;
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  function resetDogChickenToStart() {
+    for (const entry of dogChickenEntries) {
+      entry.obj.position.copy(entry.startPos);
+      entry.distance = 0;
+    }
+  }
+
   function collectTargets(root) {
     hitMeshes.length = 0;
+    dogChickenEntries.length = 0;
+    const seenRoots = new Set();
+
     root.traverse((obj) => {
       if (obj.isMesh || obj.isSkinnedMesh) {
         hitMeshes.push(obj);
+      }
+      if (isDogOrChicken(obj)) {
+        let top = obj;
+        while (top.parent && top.parent !== root) {
+          top = top.parent;
+        }
+        if (!seenRoots.has(top.uuid)) {
+          seenRoots.add(top.uuid);
+          dogChickenEntries.push({
+            obj: top,
+            startPos: top.position.clone(),
+            distance: 0
+          });
+        }
       }
     });
   }
@@ -262,7 +324,7 @@ export function setupScene9(options = {}) {
       contentRoot.add(gltf.scene);
       group.updateMatrixWorld(true);
       collectTargets(gltf.scene);
-      fitRainBounds(gltf.scene);
+      fitBoundsAndTravelLimit(gltf.scene);
 
       runActions.length = 0;
       idleActions.length = 0;
@@ -288,7 +350,11 @@ export function setupScene9(options = {}) {
       }
 
       console.log('[Scene9] Clips:', clips.map((c) => c.name || '(unnamed)'));
-      console.log('[Scene9] Run/Idle counts:', { run: runActions.length, idle: idleActions.length });
+      console.log(
+        '[Scene9] Dog/Chicken roots:',
+        dogChickenEntries.map((e) => e.obj.name || '(unnamed)')
+      );
+      console.log('[Scene9] Loop distance:', loopDistance);
     },
     undefined,
     (err) => console.error('[Scene9] GLB load error:', err)
@@ -356,9 +422,19 @@ export function setupScene9(options = {}) {
     }
     rainPosAttr.needsUpdate = true;
 
-    if (isRunning && runSpeed > 0) {
-      contentRoot.position.x += moveDir.x * runSpeed * dt;
-      contentRoot.position.z += moveDir.z * runSpeed * dt;
+    if (isRunning && dogChickenSpeed > 0 && loopDistance > 0) {
+      for (const entry of dogChickenEntries) {
+        const step = dogChickenSpeed * dt;
+        entry.distance += step;
+
+        if (entry.distance >= loopDistance) {
+          entry.obj.position.copy(entry.startPos);
+          entry.distance = 0;
+        } else {
+          entry.obj.position.x += moveDir.x * step;
+          entry.obj.position.z += moveDir.z * step;
+        }
+      }
     }
   }
 
@@ -383,6 +459,7 @@ export function setupScene9(options = {}) {
     group,
     update,
     toggleRun,
+    resetDogChickenToStart,
     handleTap,
     stopAllAudio,
     dispose,
