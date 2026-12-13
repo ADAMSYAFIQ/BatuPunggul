@@ -46,7 +46,7 @@ function createHintRingTexture() {
   return texture;
 }
 
-function loadSoundFile(url, { volume = 0.7, loop = false, preload = 'auto' } = {}) {
+function loadSoundFile(url, { volume = 0.75, loop = false, preload = 'auto' } = {}) {
   if (!url) return null;
   const audio = new Audio(encodeURI(url));
   audio.volume = volume;
@@ -102,9 +102,10 @@ export function setupScene9(options = {}) {
       'ayam',
       'bird'
     ],
-    rainCount = 600,
+    rainCount = 700,
     rainColor = 0xe9d5ff,
-    rainOpacity = 0.55,
+    rainOpacity = 0.75,
+    rainStreakLength = 0.06,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -131,8 +132,8 @@ export function setupScene9(options = {}) {
     maxX: 0.75,
     minZ: -0.75,
     maxZ: 0.75,
-    minY: groundY + 0.05,
-    maxY: groundY + 1.4,
+    minY: groundY,
+    maxY: groundY + 1.2,
     size: 1.5
   };
 
@@ -190,7 +191,7 @@ export function setupScene9(options = {}) {
     }
   }
 
-  /* ---------- Rain effect (matching Scene 8) ---------- */
+  /* ---------- Rain streaks (Scene 8 style) ---------- */
 
   const heads = new Float32Array(rainCount * 3);
   const speeds = new Float32Array(rainCount);
@@ -219,10 +220,12 @@ export function setupScene9(options = {}) {
   const rainMat = new THREE.LineBasicMaterial({
     color: rainColor,
     transparent: true,
-    opacity: rainOpacity
+    opacity: rainOpacity,
+    depthWrite: false
   });
 
   const rain = new THREE.LineSegments(rainGeo, rainMat);
+  rain.renderOrder = 8;
   rain.frustumCulled = false;
   sceneHolder.add(rain);
 
@@ -232,12 +235,16 @@ export function setupScene9(options = {}) {
     if (box.isEmpty()) return;
     const min = sceneHolder.worldToLocal(box.min.clone());
     const max = sceneHolder.worldToLocal(box.max.clone());
-    area.minX = Math.min(min.x, max.x) - 0.15;
-    area.maxX = Math.max(min.x, max.x) + 0.15;
-    area.minZ = Math.min(min.z, max.z) - 0.15;
-    area.maxZ = Math.max(min.z, max.z) + 0.15;
-    area.minY = Math.min(min.y, max.y) + 0.02;
-    area.maxY = Math.max(min.y, max.y) + 0.85;
+    const spanX = Math.max(0.4, max.x - min.x);
+    const spanZ = Math.max(0.4, max.z - min.z);
+    const spanY = Math.max(0.35, max.y - min.y);
+
+    area.minX = Math.min(min.x, max.x) - spanX * 0.15;
+    area.maxX = Math.max(min.x, max.x) + spanX * 0.15;
+    area.minZ = Math.min(min.z, max.z) - spanZ * 0.15;
+    area.maxZ = Math.max(min.z, max.z) + spanZ * 0.15;
+    area.minY = Math.min(min.y, max.y);
+    area.maxY = Math.max(min.y, max.y) + spanY * 0.8;
     area.size = Math.max(0.2, Math.max(area.maxX - area.minX, area.maxZ - area.minZ));
     resetRain();
   }
@@ -602,6 +609,7 @@ export function setupScene9(options = {}) {
           idle: idleActions.length
         });
 
+        // Start in idle until user taps/triggers run
         isRunningEscape = false;
         applyEscapeState();
         mixer.update(0);
@@ -753,9 +761,9 @@ export function setupScene9(options = {}) {
       rainPositions[j] = x;
       rainPositions[j + 1] = y;
       rainPositions[j + 2] = z;
-      rainPositions[j + 3] = x - vx * 0.03;
-      rainPositions[j + 4] = y - vy * 0.03;
-      rainPositions[j + 5] = z - vz * 0.03;
+      rainPositions[j + 3] = x - vx * rainStreakLength;
+      rainPositions[j + 4] = y - vy * rainStreakLength;
+      rainPositions[j + 5] = z - vz * rainStreakLength;
     }
     rainAttr.needsUpdate = true;
 
@@ -876,5 +884,4 @@ export function setupScene9(options = {}) {
     }
   };
 }
-
 </Steps>
