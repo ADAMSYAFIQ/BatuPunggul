@@ -160,6 +160,8 @@ export function setupScene4(options = {}) {
     idleKeywords = ['idle', 'dle', 'stand', 'wait', 'watch'],
     laughKeywords = ['laugh', 'laughing', 'chuckle', 'giggle', 'happy'],
     swimKeywords = ['swim', 'swimming', 'paddle', 'water'],
+    dogSwimTimeScale = 1.0,
+    stripSwimRootPosition = false,
     fireScale = 1.0,
     fireAlwaysOn = true,
     splashAudioPath = './assets/audio/splash.mp3',
@@ -187,6 +189,7 @@ export function setupScene4(options = {}) {
 
   let mixer = null;
   let magunMixer = null;
+  let dogMixer = null;
   const villagerIdleActions = [];
   const villagerLaughActions = [];
   const dogIdleActions = [];
@@ -514,7 +517,6 @@ export function setupScene4(options = {}) {
       toAct.enabled = true;
       toAct.paused = false;
       toAct.setEffectiveWeight(1.0);
-      toAct.setEffectiveTimeScale(1.0);
       if (!toAct.isRunning()) {
         toAct.reset().fadeIn(fadeDuration).play();
       }
@@ -554,6 +556,13 @@ export function setupScene4(options = {}) {
     return keywords.map(normalizeName).filter(Boolean).some((kw) => normClip.includes(kw));
   }
 
+  function prepareSwimClip(clip) {
+    if (!stripSwimRootPosition) return clip;
+    const cloned = clip.clone();
+    cloned.tracks = cloned.tracks.filter((t) => !t.name.endsWith('.position'));
+    return cloned;
+  }
+
   function setupAnimations(animRoot, clips) {
     villagerIdleActions.length = 0;
     villagerLaughActions.length = 0;
@@ -561,6 +570,7 @@ export function setupScene4(options = {}) {
     dogSwimActions.length = 0;
     magunIdleActions.length = 0;
     magunMixer = null;
+    dogMixer = null;
 
     if (!clips || clips.length === 0) {
       mixer = null;
@@ -580,7 +590,7 @@ export function setupScene4(options = {}) {
 
     const fallbackIdle = foundIdle.length > 0 ? foundIdle : [clips[0]];
 
-    // Assign idle & laugh to villagers
+    // Villagers: idle -> laugh
     fallbackIdle.forEach((clip) => {
       const act = mixer.clipAction(clip);
       act.setLoop(THREE.LoopRepeat, Infinity);
@@ -592,19 +602,33 @@ export function setupScene4(options = {}) {
       villagerLaughActions.push(act);
     });
 
-    // Assign idle & swim to dog
-    fallbackIdle.forEach((clip) => {
-      const act = mixer.clipAction(clip);
+    // Dog: isolated mixer if dogRoot exists so non-dog rigs/bones aren't mixed
+    const primaryDogRoot = dogRoots[0] || null;
+    const targetDogMixer = primaryDogRoot ? new THREE.AnimationMixer(primaryDogRoot) : mixer;
+    if (primaryDogRoot) dogMixer = targetDogMixer;
+
+    const dogScopedIdle = foundIdle.filter((c) => hasNameKeyword({ name: c.name }, dogKeywords));
+    const dogIdleSource = dogScopedIdle.length > 0 ? dogScopedIdle : fallbackIdle;
+
+    dogIdleSource.forEach((clip) => {
+      const act = targetDogMixer.clipAction(clip);
       act.setLoop(THREE.LoopRepeat, Infinity);
+      act.setEffectiveTimeScale(1.0);
       dogIdleActions.push(act);
     });
-    foundSwim.forEach((clip) => {
-      const act = mixer.clipAction(clip);
+
+    // Prefer a clip explicitly mentioning dog/canine/swim if multiple match
+    const dogSpecificSwim = foundSwim.filter((c) => hasNameKeyword({ name: c.name }, dogKeywords));
+    const swimSource = dogSpecificSwim.length > 0 ? dogSpecificSwim : foundSwim;
+
+    swimSource.forEach((clip) => {
+      const act = targetDogMixer.clipAction(prepareSwimClip(clip));
       act.setLoop(THREE.LoopRepeat, Infinity);
+      act.setEffectiveTimeScale(dogSwimTimeScale);
       dogSwimActions.push(act);
     });
 
-    // Keep Magun on a dedicated idle mixer/action so villager/dog transitions never fade him to T-pose
+    // Magun: dedicated idle mixer/action
     const targetMagunMixer = magunRoot ? new THREE.AnimationMixer(magunRoot) : mixer;
     if (magunRoot) magunMixer = targetMagunMixer;
 
@@ -889,6 +913,9 @@ export function setupScene4(options = {}) {
     if (mixer) {
       mixer.update(delta);
     }
+    if (dogMixer) {
+      dogMixer.update(delta);
+    }
     if (magunMixer) {
       keepMagunIdleLocked();
       magunMixer.update(delta);
@@ -993,6 +1020,10 @@ export function setupScene4(options = {}) {
     hintRingMat.dispose();
     hintRippleMat.dispose();
 
+    if (dogMixer) {
+      dogMixer.stopAllAction();
+      if (dogRoots[0]) dogMixer.uncacheRoot(dogRoots[0]);
+    }
     if (magunMixer) {
       magunMixer.stopAllAction();
       if (magunRoot) magunMixer.uncacheRoot(magunRoot);
