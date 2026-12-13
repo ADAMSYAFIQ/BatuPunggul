@@ -186,6 +186,7 @@ export function setupScene4(options = {}) {
   group.add(sceneHolder);
 
   let mixer = null;
+  let magunMixer = null;
   const villagerIdleActions = [];
   const villagerLaughActions = [];
   const dogIdleActions = [];
@@ -199,6 +200,7 @@ export function setupScene4(options = {}) {
 
   const villagerRoots = [];
   const dogRoots = [];
+  let magunRoot = null;
 
   let isActionActive = false;
   let actionTimer = 0;
@@ -495,6 +497,18 @@ export function setupScene4(options = {}) {
     return 'villager';
   }
 
+  function keepMagunIdleLocked() {
+    magunIdleActions.forEach((act) => {
+      act.enabled = true;
+      act.paused = false;
+      act.setEffectiveWeight(1.0);
+      act.setEffectiveTimeScale(1.0);
+      if (!act.isRunning()) {
+        act.reset().play();
+      }
+    });
+  }
+
   function transitionActions(fromActions, toActions, fadeDuration = 0.18) {
     toActions.forEach((toAct) => {
       toAct.enabled = true;
@@ -507,11 +521,13 @@ export function setupScene4(options = {}) {
     });
 
     fromActions.forEach((fromAct) => {
-      if (toActions.includes(fromAct)) return;
+      if (toActions.includes(fromAct) || magunIdleActions.includes(fromAct)) return;
       if (fromAct.isRunning()) {
         fromAct.fadeOut(fadeDuration);
       }
     });
+
+    keepMagunIdleLocked();
   }
 
   function applyRoleAnimations(active) {
@@ -530,6 +546,7 @@ export function setupScene4(options = {}) {
         transitionActions(dogSwimActions, dogIdleActions, 0.22);
       }
     }
+    keepMagunIdleLocked();
   }
 
   function matchesKeywords(clipName, keywords) {
@@ -543,6 +560,7 @@ export function setupScene4(options = {}) {
     dogIdleActions.length = 0;
     dogSwimActions.length = 0;
     magunIdleActions.length = 0;
+    magunMixer = null;
 
     if (!clips || clips.length === 0) {
       mixer = null;
@@ -562,6 +580,7 @@ export function setupScene4(options = {}) {
 
     const fallbackIdle = foundIdle.length > 0 ? foundIdle : [clips[0]];
 
+    // Assign idle & laugh to villagers
     fallbackIdle.forEach((clip) => {
       const act = mixer.clipAction(clip);
       act.setLoop(THREE.LoopRepeat, Infinity);
@@ -573,6 +592,7 @@ export function setupScene4(options = {}) {
       villagerLaughActions.push(act);
     });
 
+    // Assign idle & swim to dog
     fallbackIdle.forEach((clip) => {
       const act = mixer.clipAction(clip);
       act.setLoop(THREE.LoopRepeat, Infinity);
@@ -584,10 +604,17 @@ export function setupScene4(options = {}) {
       dogSwimActions.push(act);
     });
 
+    // Keep Magun on a dedicated idle mixer/action so villager/dog transitions never fade him to T-pose
+    const targetMagunMixer = magunRoot ? new THREE.AnimationMixer(magunRoot) : mixer;
+    if (magunRoot) magunMixer = targetMagunMixer;
+
     fallbackIdle.forEach((clip) => {
-      const act = mixer.clipAction(clip);
+      const act = targetMagunMixer.clipAction(clip);
+      act.enabled = true;
+      act.paused = false;
+      act.setEffectiveWeight(1.0);
       act.setLoop(THREE.LoopRepeat, Infinity);
-      act.play();
+      act.reset().play();
       magunIdleActions.push(act);
     });
   }
@@ -662,6 +689,7 @@ export function setupScene4(options = {}) {
     woodMeshes.length = 0;
     villagerRoots.length = 0;
     dogRoots.length = 0;
+    magunRoot = null;
 
     const seenRoots = new Set();
 
@@ -685,6 +713,7 @@ export function setupScene4(options = {}) {
       if (charRoot && !seenRoots.has(charRoot.uuid)) {
         seenRoots.add(charRoot.uuid);
         if (role === 'dog') dogRoots.push(charRoot);
+        else if (role === 'magun') magunRoot = charRoot;
         else if (role === 'villager') villagerRoots.push(charRoot);
       }
     });
@@ -860,6 +889,10 @@ export function setupScene4(options = {}) {
     if (mixer) {
       mixer.update(delta);
     }
+    if (magunMixer) {
+      keepMagunIdleLocked();
+      magunMixer.update(delta);
+    }
 
     hintRingSprite.visible = circleHintVisible && !isActionActive;
     if (hintRingSprite.visible) {
@@ -959,6 +992,11 @@ export function setupScene4(options = {}) {
     hintRingTex.dispose();
     hintRingMat.dispose();
     hintRippleMat.dispose();
+
+    if (magunMixer) {
+      magunMixer.stopAllAction();
+      if (magunRoot) magunMixer.uncacheRoot(magunRoot);
+    }
 
     rippleTex.dispose();
     flameTex.dispose();
