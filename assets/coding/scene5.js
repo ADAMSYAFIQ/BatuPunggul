@@ -52,6 +52,30 @@ function createShoutSprite(text, bgColor = '#1e3a8a', borderColor = '#fde047', t
   return sprite;
 }
 
+function createHintRingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function loadSoundFile(url, { volume = 0.85, loop = false, preload = 'auto' } = {}) {
   if (!url) return null;
   const audio = new Audio(encodeURI(url));
@@ -69,6 +93,12 @@ function normalizeName(str) {
     .toLowerCase()
     .replace(/[\s_-]+/g, '');
 }
+
+const DEFAULT_HINT_TEXT = {
+  murut: 'Ketuk Magun untuk melihat dia menolong anjing!',
+  bm: 'Ketuk Magun untuk melihat dia menolong anjing!',
+  eng: 'Tap Magun to see him comfort the dog!'
+};
 
 export function setupScene5(options = {}) {
   const {
@@ -90,6 +120,10 @@ export function setupScene5(options = {}) {
     laughDelayMs = 350,
     actionDuration = 4.2,
     initialLang = 'murut',
+    showHint = true,
+    hintColor = 0xffc857,
+    showHintMessage = true,
+    hintText = {},
     onAudioStateChange = null,
     onScene5Triggered = null
   } = options;
@@ -118,6 +152,119 @@ export function setupScene5(options = {}) {
   let isActionActive = false;
   let actionTimer = 0;
   let laughDelayTimer = null;
+
+  /* ---------- Hint pill & 3D ring hint ---------- */
+
+  const hintMessages = { ...DEFAULT_HINT_TEXT, ...hintText };
+  let hintEl = null;
+  let hintDismissed = false;
+  let hintShown = false;
+  let hintLang = '';
+
+  function ensureHintEl() {
+    if (!showHintMessage || typeof document === 'undefined') return null;
+    if (hintEl) return hintEl;
+    const host =
+      document.getElementById('ar-container') ||
+      document.getElementById('viewer-3d-stage') ||
+      document.body;
+    hintEl = document.createElement('div');
+    hintEl.className = 'scene5-hint-badge';
+    Object.assign(hintEl.style, {
+      position: 'fixed',
+      top: '76px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      maxWidth: 'min(92vw, 420px)',
+      background: 'rgba(15, 23, 42, 0.94)',
+      color: '#ffffff',
+      padding: '10px 18px',
+      borderRadius: '999px',
+      border: '2px solid #ffc857',
+      fontFamily: 'sans-serif',
+      fontSize: '14px',
+      fontWeight: '700',
+      lineHeight: '1.3',
+      textAlign: 'center',
+      zIndex: '35',
+      display: 'none',
+      opacity: '0',
+      transition: 'opacity 0.25s ease',
+      pointerEvents: 'none',
+      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
+    });
+    host.appendChild(hintEl);
+    return hintEl;
+  }
+
+  function renderHint(activeLang) {
+    const el = ensureHintEl();
+    if (!el || disposed) return;
+    const shouldShow = !hintDismissed;
+    if (shouldShow !== hintShown || activeLang !== hintLang) {
+      hintShown = shouldShow;
+      hintLang = activeLang;
+      el.textContent = hintMessages[activeLang] || hintMessages.bm || hintMessages.eng || '';
+      if (shouldShow) {
+        el.style.display = 'block';
+        requestAnimationFrame(() => {
+          if (hintEl && hintShown) hintEl.style.opacity = '1';
+        });
+      } else {
+        el.style.opacity = '0';
+        setTimeout(() => {
+          if (hintEl && !hintShown) el.style.display = 'none';
+        }, 260);
+      }
+    }
+  }
+
+  const hintRingTex = createHintRingTexture();
+  const hintRingColor = new THREE.Color(hintColor);
+
+  const hintRingMat = new THREE.SpriteMaterial({
+    map: hintRingTex,
+    color: hintRingColor,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false
+  });
+  const hintRingSprite = new THREE.Sprite(hintRingMat);
+  hintRingSprite.renderOrder = 10;
+  hintRingSprite.visible = !!showHint;
+  hintRingSprite.position.set(magunPos[0], magunPos[1] + 0.16, magunPos[2]);
+  group.add(hintRingSprite);
+
+  const hintRippleMat = new THREE.SpriteMaterial({
+    map: hintRingTex,
+    color: hintRingColor,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false
+  });
+  const hintRippleSprite = new THREE.Sprite(hintRippleMat);
+  hintRippleSprite.renderOrder = 11;
+  hintRippleSprite.visible = false;
+  hintRippleSprite.position.set(magunPos[0], magunPos[1] + 0.16, magunPos[2]);
+  group.add(hintRippleSprite);
+
+  let circleHintVisible = !!showHint;
+  let hintRippleTimer = -1;
+  const hintRingAnchor = new THREE.Vector3(magunPos[0], magunPos[1] + 0.16, magunPos[2]);
+
+  function triggerHintRipple() {
+    circleHintVisible = false;
+    hintRingSprite.visible = false;
+    hintRippleTimer = 0;
+    hintRippleSprite.position.copy(hintRingAnchor);
+    hintRippleSprite.visible = true;
+  }
+
+  function dismissHints(activeLang) {
+    hintDismissed = true;
+    renderHint(activeLang);
+    triggerHintRipple();
+  }
 
   // Optional callout sprites
   const laughSprite = createShoutSprite('HAHAHA!', '#1e3a8a', '#fde047', '#ffffff');
@@ -213,7 +360,7 @@ export function setupScene5(options = {}) {
     });
 
     fromActions.forEach((fromAct) => {
-      if (toActions.includes(fromAct)) return;
+      if (toActions.includes(fromAct) || dogLayActions.includes(fromAct)) return;
       if (fromAct.isRunning()) {
         fromAct.fadeOut(fadeDuration);
       }
@@ -348,6 +495,16 @@ export function setupScene5(options = {}) {
         const center = group.worldToLocal(box.getCenter(new THREE.Vector3()));
         const top = group.worldToLocal(box.max.clone());
         comfortSprite.position.set(center.x, top.y + 0.12, center.z);
+        hintRingAnchor.set(center.x, top.y + 0.08, center.z);
+        hintRingSprite.position.copy(hintRingAnchor);
+      }
+    } else if (dogRoots.length > 0) {
+      const box = new THREE.Box3().setFromObject(dogRoots[0]);
+      if (!box.isEmpty()) {
+        const center = group.worldToLocal(box.getCenter(new THREE.Vector3()));
+        const top = group.worldToLocal(box.max.clone());
+        hintRingAnchor.set(center.x, top.y + 0.08, center.z);
+        hintRingSprite.position.copy(hintRingAnchor);
       }
     }
   }
@@ -385,10 +542,23 @@ export function setupScene5(options = {}) {
     });
   }
 
+  // Narration Audio Setup (Murut / BM / Eng)
+  const audioFiles = {
+    murut: encodeURI('./assets/audio/murut/AR page 5 murut.mpeg'),
+    bm: encodeURI('./assets/audio/malay/AR page 5 malay.mp3'),
+    eng: encodeURI('./assets/audio/eng/AR page 5 eng.mp3')
+  };
+
+  let currentLang = audioFiles[initialLang] ? initialLang : 'murut';
+  const narrationAudio = new Audio(audioFiles[currentLang]);
+  narrationAudio.preload = 'auto';
+  renderHint(currentLang);
+
   function triggerScene5Action(forceState = null) {
     if (disposed) return;
     const nextState = typeof forceState === 'boolean' ? forceState : !isActionActive;
 
+    dismissHints(currentLang);
     isActionActive = nextState;
     actionTimer = 0;
 
@@ -469,17 +639,6 @@ export function setupScene5(options = {}) {
     return 'none';
   }
 
-  // Narration Audio Setup (Murut / BM / Eng)
-  const audioFiles = {
-    murut: encodeURI('./assets/audio/murut/AR page 5 murut.mpeg'),
-    bm: encodeURI('./assets/audio/malay/AR page 5 malay.mp3'),
-    eng: encodeURI('./assets/audio/eng/AR page 5 eng.mp3')
-  };
-
-  let currentLang = audioFiles[initialLang] ? initialLang : 'murut';
-  const narrationAudio = new Audio(audioFiles[currentLang]);
-  narrationAudio.preload = 'auto';
-
   function notifyAudioState(state) {
     if (typeof onAudioStateChange === 'function') {
       onAudioStateChange({ lang: currentLang, state });
@@ -499,6 +658,7 @@ export function setupScene5(options = {}) {
     if (!audioFiles[lang]) return;
     const wasPlaying = !narrationAudio.paused;
     currentLang = lang;
+    renderHint(currentLang);
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -542,8 +702,32 @@ export function setupScene5(options = {}) {
     const delta = Math.min(Math.max(0, elapsedTime - prevElapsed), 0.05);
     prevElapsed = elapsedTime;
 
+    renderHint(currentLang);
+
     if (mixer) {
       mixer.update(delta);
+    }
+
+    hintRingSprite.visible = circleHintVisible && !isActionActive;
+    if (hintRingSprite.visible) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3);
+      const s = 0.14 * (0.85 + 0.25 * pulse);
+      hintRingSprite.scale.set(s, s, 1);
+      hintRingSprite.position.copy(hintRingAnchor);
+      hintRingMat.opacity = 0.55 + 0.4 * pulse;
+    }
+
+    if (hintRippleTimer >= 0) {
+      hintRippleTimer += delta;
+      const p = Math.min(1, hintRippleTimer / 0.6);
+      const s = 0.14 * (0.8 + 1.8 * p);
+      hintRippleSprite.scale.set(s, s, 1);
+      hintRippleSprite.position.copy(hintRingAnchor);
+      hintRippleMat.opacity = (1 - p) * 0.85;
+      if (p >= 1) {
+        hintRippleTimer = -1;
+        hintRippleSprite.visible = false;
+      }
     }
 
     if (isActionActive) {
@@ -567,6 +751,18 @@ export function setupScene5(options = {}) {
     if (disposed) return;
     disposed = true;
     stopAllAudio();
+
+    if (hintEl && hintEl.parentNode) {
+      hintEl.parentNode.removeChild(hintEl);
+      hintEl = null;
+    }
+    hintShown = false;
+
+    group.remove(hintRingSprite);
+    group.remove(hintRippleSprite);
+    hintRingTex.dispose();
+    hintRingMat.dispose();
+    hintRippleMat.dispose();
 
     [laughSprite, comfortSprite].forEach((sp) => {
       if (sp.material.map) sp.material.map.dispose();
