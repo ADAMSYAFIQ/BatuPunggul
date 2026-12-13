@@ -40,12 +40,41 @@ export function setupScene9(options = {}) {
     groundY = 0,
     runDirection = [0, 0, 1],
     runSpeed = 0.08,
-    dogChickenForwardSpeed = 0.12,
-    runKeywords = ['run', 'running', 'gallop', 'sprint', 'trot', 'dash', 'hop', 'flee', 'escape'],
-    idleKeywords = ['idle', 'sit', 'stand'],
-    dogChickenKeywords = ['dog', 'puppy', 'anjing', 'chicken', 'hen', 'rooster', 'chick', 'ayam'],
-    rainCount = 450,
-    rainSize = 0.08,
+    dogChickenForwardSpeed = 0.14,
+    runKeywords = [
+      'run',
+      'running',
+      'gallop',
+      'sprint',
+      'trot',
+      'dash',
+      'hop',
+      'flap',
+      'flee',
+      'escape',
+      'walk',
+      'move',
+      'chase',
+      'scurry'
+    ],
+    idleKeywords = ['idle', 'dle', 'sit', 'stand', 'rest', 'sleep'],
+    dogChickenKeywords = [
+      'dog',
+      'puppy',
+      'hound',
+      'anjing',
+      'canine',
+      'chicken',
+      'hen',
+      'rooster',
+      'chick',
+      'ayam',
+      'bird'
+    ],
+    rainCount = 500,
+    rainSize = 0.085,
+    rainHeightOffset = 0.35,
+    rainExtraHeight = 0.45,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -72,14 +101,13 @@ export function setupScene9(options = {}) {
   const hitMeshes = [];
   const dogChickenRoots = [];
 
-  // Bounds for rain around the scene
   const bounds = {
-    minX: -0.7,
-    maxX: 0.7,
-    minZ: -0.7,
-    maxZ: 0.7,
-    minY: groundY,
-    maxY: groundY + 1.1
+    minX: -0.75,
+    maxX: 0.75,
+    minZ: -0.75,
+    maxZ: 0.75,
+    minY: groundY + rainHeightOffset,
+    maxY: groundY + rainHeightOffset + 1.1
   };
 
   /* ---------- Rain (Points + Streak Texture) ---------- */
@@ -127,15 +155,15 @@ export function setupScene9(options = {}) {
     const max = group.worldToLocal(box.max.clone());
     const cx = (min.x + max.x) * 0.5;
     const cz = (min.z + max.z) * 0.5;
-    const w = Math.max(0.8, (max.x - min.x) * 1.3);
-    const d = Math.max(0.8, (max.z - min.z) * 1.3);
-    const h = Math.max(0.7, (max.y - min.y) * 1.25);
+    const w = Math.max(0.85, (max.x - min.x) * 1.35);
+    const d = Math.max(0.85, (max.z - min.z) * 1.35);
+    const h = Math.max(0.8, (max.y - min.y) * 1.3 + rainExtraHeight);
 
     bounds.minX = cx - w * 0.5;
     bounds.maxX = cx + w * 0.5;
     bounds.minZ = cz - d * 0.5;
     bounds.maxZ = cz + d * 0.5;
-    bounds.minY = Math.min(min.y, groundY);
+    bounds.minY = Math.min(min.y, groundY) + rainHeightOffset;
     bounds.maxY = bounds.minY + h;
 
     for (let i = 0; i < rainCount; i++) {
@@ -222,7 +250,7 @@ export function setupScene9(options = {}) {
     if (!mixer) return;
     if (isRunning && runActions.length > 0) {
       idleActions.forEach((a) => setActionActive(a, false));
-      runActions.forEach((a) => setActionActive(a, true, 1.2));
+      runActions.forEach((a) => setActionActive(a, true, 1.25));
     } else {
       runActions.forEach((a) => setActionActive(a, false));
       idleActions.forEach((a) => setActionActive(a, true, 1.0));
@@ -279,6 +307,7 @@ export function setupScene9(options = {}) {
       const clips = gltf.animations || [];
       if (clips.length > 0) {
         mixer = new THREE.AnimationMixer(gltf.scene);
+        const otherClips = [];
 
         clips.forEach((clip) => {
           const name = (clip.name || '').toLowerCase();
@@ -287,17 +316,25 @@ export function setupScene9(options = {}) {
             runActions.push(action);
           } else if (idleKeywords.some((k) => name.includes(k))) {
             idleActions.push(action);
+          } else {
+            otherClips.push(action);
           }
         });
 
-        // Fallback if clips aren't named "idle"/"run"
-        if (idleActions.length === 0 && clips.length > 0) {
-          idleActions.push(mixer.clipAction(clips[0]));
+        if (idleActions.length === 0) {
+          if (otherClips.length > 0) {
+            idleActions.push(...otherClips);
+          } else if (clips.length > 0) {
+            idleActions.push(mixer.clipAction(clips[0]));
+          }
         }
-        if (runActions.length === 0 && clips.length > 1) {
-          runActions.push(mixer.clipAction(clips[1]));
-        } else if (runActions.length === 0 && clips.length === 1) {
-          runActions.push(mixer.clipAction(clips[0]));
+
+        if (runActions.length === 0) {
+          if (otherClips.length > 0) {
+            runActions.push(...otherClips);
+          } else if (clips.length > 0) {
+            runActions.push(mixer.clipAction(clips[clips.length - 1]));
+          }
         }
 
         isRunning = false;
@@ -358,7 +395,6 @@ export function setupScene9(options = {}) {
       mixer.update(dt);
     }
 
-    // Update falling rain points
     const vx = -0.18;
     const vy = -1.6;
     const vz = 0.08;
@@ -376,7 +412,6 @@ export function setupScene9(options = {}) {
     }
     rainPosAttr.needsUpdate = true;
 
-    // Move characters & dog/chicken forward when running
     if (isRunning) {
       if (runSpeed > 0) {
         contentRoot.position.x += moveDir.x * runSpeed * dt;
