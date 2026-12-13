@@ -40,8 +40,9 @@ export function setupScene9(options = {}) {
     groundY = 0,
     runDirection = [0, 0, 1],
     runSpeed = 0.08,
-    dogChickenForwardSpeed = 0.14,
     runKeywords = [
+      'canine_000002',
+      'bird_000005',
       'run',
       'running',
       'gallop',
@@ -53,24 +54,10 @@ export function setupScene9(options = {}) {
       'flee',
       'escape',
       'walk',
-      'move',
       'chase',
       'scurry'
     ],
-    idleKeywords = ['idle', 'dle', 'sit', 'stand', 'rest', 'sleep'],
-    dogChickenKeywords = [
-      'dog',
-      'puppy',
-      'hound',
-      'anjing',
-      'canine',
-      'chicken',
-      'hen',
-      'rooster',
-      'chick',
-      'ayam',
-      'bird'
-    ],
+    idleKeywords = ['dle', 'idle', 'sit', 'stand', 'rest', 'sleep'],
     rainCount = 500,
     rainSize = 0.085,
     rainHeightOffset = 0.35,
@@ -99,7 +86,6 @@ export function setupScene9(options = {}) {
   const runActions = [];
   const idleActions = [];
   const hitMeshes = [];
-  const dogChickenRoots = [];
 
   const bounds = {
     minX: -0.75,
@@ -250,41 +236,18 @@ export function setupScene9(options = {}) {
     if (!mixer) return;
     if (isRunning && runActions.length > 0) {
       idleActions.forEach((a) => setActionActive(a, false));
-      runActions.forEach((a) => setActionActive(a, true, 1.25));
+      runActions.forEach((a) => setActionActive(a, true, 1.2));
     } else {
       runActions.forEach((a) => setActionActive(a, false));
       idleActions.forEach((a) => setActionActive(a, true, 1.0));
     }
   }
 
-  function isDogOrChicken(obj) {
-    let cur = obj;
-    while (cur) {
-      const name = (cur.name || '').toLowerCase();
-      if (dogChickenKeywords.some((k) => name.includes(k))) return true;
-      cur = cur.parent;
-    }
-    return false;
-  }
-
   function collectTargets(root) {
     hitMeshes.length = 0;
-    dogChickenRoots.length = 0;
-    const seenDogChicken = new Set();
-
     root.traverse((obj) => {
       if (obj.isMesh || obj.isSkinnedMesh) {
         hitMeshes.push(obj);
-      }
-      if (isDogOrChicken(obj)) {
-        let top = obj;
-        while (top.parent && top.parent !== root) {
-          top = top.parent;
-        }
-        if (!seenDogChicken.has(top.uuid)) {
-          seenDogChicken.add(top.uuid);
-          dogChickenRoots.push(top);
-        }
       }
     });
   }
@@ -307,35 +270,17 @@ export function setupScene9(options = {}) {
       const clips = gltf.animations || [];
       if (clips.length > 0) {
         mixer = new THREE.AnimationMixer(gltf.scene);
-        const otherClips = [];
 
         clips.forEach((clip) => {
           const name = (clip.name || '').toLowerCase();
           const action = mixer.clipAction(clip);
-          if (runKeywords.some((k) => name.includes(k))) {
+
+          if (runKeywords.some((k) => name.includes(k.toLowerCase()))) {
             runActions.push(action);
-          } else if (idleKeywords.some((k) => name.includes(k))) {
+          } else if (idleKeywords.some((k) => name.includes(k.toLowerCase()))) {
             idleActions.push(action);
-          } else {
-            otherClips.push(action);
           }
         });
-
-        if (idleActions.length === 0) {
-          if (otherClips.length > 0) {
-            idleActions.push(...otherClips);
-          } else if (clips.length > 0) {
-            idleActions.push(mixer.clipAction(clips[0]));
-          }
-        }
-
-        if (runActions.length === 0) {
-          if (otherClips.length > 0) {
-            runActions.push(...otherClips);
-          } else if (clips.length > 0) {
-            runActions.push(mixer.clipAction(clips[clips.length - 1]));
-          }
-        }
 
         isRunning = false;
         syncAnimations();
@@ -344,7 +289,6 @@ export function setupScene9(options = {}) {
 
       console.log('[Scene9] Clips:', clips.map((c) => c.name || '(unnamed)'));
       console.log('[Scene9] Run/Idle counts:', { run: runActions.length, idle: idleActions.length });
-      console.log('[Scene9] Dog/Chicken roots:', dogChickenRoots.map((o) => o.name || '(unnamed)'));
     },
     undefined,
     (err) => console.error('[Scene9] GLB load error:', err)
@@ -412,17 +356,9 @@ export function setupScene9(options = {}) {
     }
     rainPosAttr.needsUpdate = true;
 
-    if (isRunning) {
-      if (runSpeed > 0) {
-        contentRoot.position.x += moveDir.x * runSpeed * dt;
-        contentRoot.position.z += moveDir.z * runSpeed * dt;
-      }
-      if (dogChickenForwardSpeed > 0) {
-        for (const root of dogChickenRoots) {
-          root.position.x += moveDir.x * dogChickenForwardSpeed * dt;
-          root.position.z += moveDir.z * dogChickenForwardSpeed * dt;
-        }
-      }
+    if (isRunning && runSpeed > 0) {
+      contentRoot.position.x += moveDir.x * runSpeed * dt;
+      contentRoot.position.z += moveDir.z * runSpeed * dt;
     }
   }
 
