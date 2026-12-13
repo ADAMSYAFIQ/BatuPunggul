@@ -38,7 +38,7 @@ export function setupScene9(options = {}) {
   const {
     modelPath = './assets/models/scene9.glb',
     groundY = 0,
-    runDirection = [0, 0, 1],
+    runDirection = [1, 0, 0],
     dogChickenSpeed = 0.14,
     maxTravelDistance = null,
     runKeywords = [
@@ -95,7 +95,7 @@ export function setupScene9(options = {}) {
   group.add(contentRoot);
 
   const moveDir = new THREE.Vector3(...runDirection);
-  if (moveDir.lengthSq() === 0) moveDir.set(0, 0, 1);
+  if (moveDir.lengthSq() === 0) moveDir.set(1, 0, 0);
   moveDir.normalize();
 
   const runActions = [];
