@@ -102,10 +102,10 @@ export function setupScene9(options = {}) {
       'ayam',
       'bird'
     ],
-    rainCount = 700,
-    rainColor = 0xe9d5ff,
-    rainOpacity = 0.75,
-    rainStreakLength = 0.06,
+    rainCount = 900,
+    rainColor = 0xdbeafe,
+    rainOpacity = 0.85,
+    rainStreakLength = 0.12,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -127,14 +127,16 @@ export function setupScene9(options = {}) {
   sceneHolder.add(runnerWrapper);
   group.add(sceneHolder);
 
+  const basePos = new THREE.Vector3(...escapeCenter);
+
   const area = {
-    minX: -0.75,
-    maxX: 0.75,
-    minZ: -0.75,
-    maxZ: 0.75,
+    minX: basePos.x - 0.8,
+    maxX: basePos.x + 0.8,
+    minZ: basePos.z - 0.8,
+    maxZ: basePos.z + 0.8,
     minY: groundY,
     maxY: groundY + 1.2,
-    size: 1.5
+    size: 1.6
   };
 
   let mixer = null;
@@ -145,7 +147,6 @@ export function setupScene9(options = {}) {
   let traveledDistance = 0;
   let groundedOffsetY = 0;
 
-  const basePos = new THREE.Vector3(...escapeCenter);
   const moveDir = new THREE.Vector3(...runDirection);
   if (moveDir.lengthSq() === 0) {
     moveDir.set(0, 0, 1);
@@ -221,31 +222,38 @@ export function setupScene9(options = {}) {
     color: rainColor,
     transparent: true,
     opacity: rainOpacity,
+    depthTest: false,
     depthWrite: false
   });
 
   const rain = new THREE.LineSegments(rainGeo, rainMat);
-  rain.renderOrder = 8;
+  rain.renderOrder = 20;
   rain.frustumCulled = false;
   sceneHolder.add(rain);
 
   function fitRainToModel(root) {
     sceneHolder.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root);
-    if (box.isEmpty()) return;
+    if (box.isEmpty()) {
+      resetRain();
+      return;
+    }
     const min = sceneHolder.worldToLocal(box.min.clone());
     const max = sceneHolder.worldToLocal(box.max.clone());
-    const spanX = Math.max(0.4, max.x - min.x);
-    const spanZ = Math.max(0.4, max.z - min.z);
-    const spanY = Math.max(0.35, max.y - min.y);
+    const spanX = Math.max(1.0, (max.x - min.x) * 1.3);
+    const spanZ = Math.max(1.0, (max.z - min.z) * 1.3);
+    const spanY = Math.max(0.8, (max.y - min.y) * 1.2);
+    const cx = (min.x + max.x) * 0.5;
+    const cz = (min.z + max.z) * 0.5;
 
-    area.minX = Math.min(min.x, max.x) - spanX * 0.15;
-    area.maxX = Math.max(min.x, max.x) + spanX * 0.15;
-    area.minZ = Math.min(min.z, max.z) - spanZ * 0.15;
-    area.maxZ = Math.max(min.z, max.z) + spanZ * 0.15;
-    area.minY = Math.min(min.y, max.y);
-    area.maxY = Math.max(min.y, max.y) + spanY * 0.8;
-    area.size = Math.max(0.2, Math.max(area.maxX - area.minX, area.maxZ - area.minZ));
+    area.minX = cx - spanX * 0.5;
+    area.maxX = cx + spanX * 0.5;
+    area.minZ = cz - spanZ * 0.5;
+    area.maxZ = cz + spanZ * 0.5;
+    area.minY = Math.min(min.y, max.y, groundY);
+    area.maxY = area.minY + spanY;
+    area.size = Math.max(0.4, Math.max(spanX, spanZ));
+    console.log('[Scene9] Rain bounds:', area);
     resetRain();
   }
 
@@ -569,7 +577,6 @@ export function setupScene9(options = {}) {
       sceneHolder.updateMatrixWorld(true);
 
       collectCharacters(gltf.scene);
-      fitRainToModel(gltf.scene);
 
       console.log(
         '[Scene9] Animations in GLB:',
@@ -609,13 +616,13 @@ export function setupScene9(options = {}) {
           idle: idleActions.length
         });
 
-        // Start in idle until user taps/triggers run
         isRunningEscape = false;
         applyEscapeState();
         mixer.update(0);
       }
 
       snapWrapperToGround();
+      fitRainToModel(gltf.scene);
     },
     undefined,
     (err) => console.error(`Error loading ${modelPath}:`, err)
@@ -884,4 +891,5 @@ export function setupScene9(options = {}) {
     }
   };
 }
+
 </Steps>
