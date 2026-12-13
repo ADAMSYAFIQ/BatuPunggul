@@ -40,12 +40,12 @@ function createRingTexture() {
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 128, 128);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
   ctx.beginPath();
   ctx.arc(64, 64, 50, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 9;
+  ctx.lineWidth = 10;
   ctx.beginPath();
   ctx.arc(64, 64, 50, 0, Math.PI * 2);
   ctx.stroke();
@@ -71,6 +71,12 @@ function createBird() {
   bird.userData.left = left;
   return bird;
 }
+
+const TAP_HINT_TEXT = {
+  murut: 'Ketuk Aki atau Batu Punggul!',
+  bm: 'Ketuk Aki atau Batu Punggul!',
+  eng: 'Tap Aki or Batu Punggul!'
+};
 
 const MORAL_LINES = {
   murut: {
@@ -107,14 +113,13 @@ export function setupScene12(options = {}) {
     showHint = true,
     hintColor = 0xffc857,
     showMoralOnTap = true,
-    moralDurationMs = 3200,
-    // Calm morning mist and birds (replace the golden glow)
+    moralDurationMs = 3500,
     mistCount = 140,
     mistSize = 0.26,
-    mistColorHex = 0xd3d6e6, // pale grey-lavender
-    mistOpacity = 1, // 0 = no mist, higher = thicker
+    mistColorHex = 0xd3d6e6,
+    mistOpacity = 1,
     birdCount = 4,
-    monumentHighlight = 0.3, // how much the rock brightens when tapped (0 = not at all)
+    monumentHighlight = 0.3,
     onAudioStateChange = null,
     onInteractionToggle = null,
     onAkiTalkToggle = null
@@ -139,32 +144,32 @@ export function setupScene12(options = {}) {
   let scatterTimer = 0;
 
   const centerPos = new THREE.Vector3(...monumentPos);
-  const monumentSpot = new THREE.Vector3(0, 1, 0); // top centre of the monument, for the birds
+  const monumentSpot = new THREE.Vector3(0, 1, 0);
   let monumentTarget = null;
-  const monumentMats = []; // materials of the monument that brighten when it is tapped
+  const monumentMats = [];
   const akiTargets = [];
   const allInteractiveMeshes = [];
   const characterRoots = [];
 
-  // Size of the plane (fitted to the model once it loads)
   const area = { minX: -0.9, maxX: 0.9, minZ: -0.9, maxZ: 0.9, minY: 0.33, maxY: 1.6, size: 1.8 };
 
-  /* ---------- Brief moral callout on tap ---------- */
+  /* ---------- Top-center hint & moral message pill ---------- */
 
-  let moralEl = null;
+  let badgeEl = null;
   let moralHideTimer = null;
+  let showingMoral = false;
   let lastMoralKind = 'monument';
 
-  function ensureMoralEl() {
-    if (!showMoralOnTap || typeof document === 'undefined') return null;
-    if (moralEl) return moralEl;
+  function ensureBadgeEl() {
+    if (!showHint || typeof document === 'undefined') return null;
+    if (badgeEl) return badgeEl;
     const host =
       document.getElementById('ar-container') ||
       document.getElementById('viewer-3d-stage') ||
       document.body;
-    moralEl = document.createElement('div');
-    moralEl.className = 'scene12-moral-pill';
-    Object.assign(moralEl.style, {
+    badgeEl = document.createElement('div');
+    badgeEl.className = 'scene12-hint-badge';
+    Object.assign(badgeEl.style, {
       position: 'fixed',
       top: '76px',
       left: '50%',
@@ -172,8 +177,8 @@ export function setupScene12(options = {}) {
       maxWidth: 'min(90vw, 420px)',
       padding: '8px 16px',
       borderRadius: '999px',
-      background: 'rgba(20, 28, 24, 0.9)',
-      border: '1.5px solid rgba(190, 242, 100, 0.75)',
+      background: 'rgba(20, 28, 24, 0.92)',
+      border: '1.5px solid #ffc857',
       color: '#f7fee7',
       fontFamily: 'sans-serif',
       fontSize: '13px',
@@ -182,13 +187,17 @@ export function setupScene12(options = {}) {
       textAlign: 'center',
       zIndex: '35',
       pointerEvents: 'none',
-      opacity: '0',
-      display: 'none',
-      transition: 'opacity 0.25s ease',
-      boxShadow: '0 6px 18px rgba(0, 0, 0, 0.32)'
+      opacity: '1',
+      display: 'block',
+      transition: 'opacity 0.25s ease, border-color 0.25s ease',
+      boxShadow: '0 6px 18px rgba(0, 0, 0, 0.35)'
     });
-    host.appendChild(moralEl);
-    return moralEl;
+    host.appendChild(badgeEl);
+    return badgeEl;
+  }
+
+  function getTapHintText(lang) {
+    return TAP_HINT_TEXT[lang] || TAP_HINT_TEXT.bm || TAP_HINT_TEXT.eng;
   }
 
   function getMoralText(kind, lang) {
@@ -196,25 +205,36 @@ export function setupScene12(options = {}) {
     return bucket[kind] || bucket.monument;
   }
 
-  function showMoralLine(kind = lastMoralKind) {
-    if (!showMoralOnTap || disposed) return;
-    lastMoralKind = kind;
-    const el = ensureMoralEl();
-    if (!el) return;
-    el.textContent = getMoralText(kind, currentLang);
+  function refreshBadgeText() {
+    const el = ensureBadgeEl();
+    if (!el || disposed) return;
+    if (showingMoral && showMoralOnTap) {
+      el.textContent = getMoralText(lastMoralKind, currentLang);
+      el.style.borderColor = 'rgba(190, 242, 100, 0.85)';
+    } else {
+      el.textContent = getTapHintText(currentLang);
+      el.style.borderColor = '#ffc857';
+    }
     el.style.display = 'block';
-    requestAnimationFrame(() => {
-      if (moralEl && !disposed) moralEl.style.opacity = '1';
-    });
+    el.style.opacity = '1';
+  }
+
+  function triggerMoralMessage(kind = lastMoralKind) {
+    if (disposed) return;
+    lastMoralKind = kind;
+    if (!showMoralOnTap) {
+      const el = ensureBadgeEl();
+      if (el) el.style.display = 'none';
+      return;
+    }
+    showingMoral = true;
+    refreshBadgeText();
     if (moralHideTimer) clearTimeout(moralHideTimer);
     moralHideTimer = setTimeout(() => {
-      if (!moralEl || disposed) return;
-      moralEl.style.opacity = '0';
-      setTimeout(() => {
-        if (moralEl && moralEl.style.opacity === '0') {
-          moralEl.style.display = 'none';
-        }
-      }, 260);
+      if (disposed) return;
+      showingMoral = false;
+      const el = ensureBadgeEl();
+      if (el) el.style.display = 'none';
     }, moralDurationMs);
   }
 
@@ -287,16 +307,16 @@ export function setupScene12(options = {}) {
         const c = akiBox.getCenter(new THREE.Vector3());
         const top = new THREE.Vector3(c.x, akiBox.max.y, c.z);
         group.worldToLocal(top);
-        addHintRingAt(top.x, top.y + 0.06, top.z, idx++);
+        addHintRingAt(top.x, top.y + 0.08, top.z, idx++);
       }
     }
 
     if (monumentTarget) {
-      addHintRingAt(monumentSpot.x, monumentSpot.y + 0.06, monumentSpot.z, idx++);
+      addHintRingAt(monumentSpot.x, monumentSpot.y + 0.08, monumentSpot.z, idx++);
     }
 
     if (hintRings.length === 0) {
-      addHintRingAt(area.cx, area.minY + 0.25, area.cz, 0);
+      addHintRingAt(centerPos.x, centerPos.y + 0.25, centerPos.z, 0);
     }
   }
 
@@ -309,7 +329,7 @@ export function setupScene12(options = {}) {
     });
   }
 
-  /* ---------- Morning mist (low, pale and calm, same style as Scene 11) ---------- */
+  /* ---------- Morning mist ---------- */
 
   const fogTexture = createFogTexture();
   const mistCol = rgb(mistColorHex);
@@ -393,7 +413,7 @@ export function setupScene12(options = {}) {
     placeMist();
   }
 
-  /* ---------- Animation (unchanged) ---------- */
+  /* ---------- Animation ---------- */
 
   function activateLoop(act, timeScale = 1.0) {
     act.enabled = true;
@@ -572,7 +592,6 @@ export function setupScene12(options = {}) {
     });
   }
 
-  // Load GLB
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
 
@@ -709,7 +728,7 @@ export function setupScene12(options = {}) {
     isAkiTalking = typeof forceState === 'boolean' ? forceState : !isAkiTalking;
     applyPoseState();
     triggerCircleRipple();
-    showMoralLine('aki');
+    triggerMoralMessage('aki');
 
     if (typeof onAkiTalkToggle === 'function') {
       onAkiTalkToggle(isAkiTalking);
@@ -729,7 +748,7 @@ export function setupScene12(options = {}) {
     monumentPulseTimer = Math.max(monumentPulseTimer, monumentPulseTotal);
     scatterTimer = Math.max(scatterTimer, 3);
     triggerCircleRipple();
-    showMoralLine('monument');
+    triggerMoralMessage('monument');
   }
 
   const raycaster = new THREE.Raycaster();
@@ -810,6 +829,7 @@ export function setupScene12(options = {}) {
 
   let currentLang = audioFiles[initialLang] ? initialLang : 'murut';
   const narrationAudio = new Audio(audioFiles[currentLang]);
+  refreshBadgeText();
 
   function notifyAudio(state) {
     if (typeof onAudioStateChange === 'function') {
@@ -825,9 +845,7 @@ export function setupScene12(options = {}) {
   function setLanguage(lang, autoPlay = true) {
     if (!audioFiles[lang]) return;
     currentLang = lang;
-    if (moralEl && moralEl.style.display === 'block') {
-      moralEl.textContent = getMoralText(lastMoralKind, currentLang);
-    }
+    refreshBadgeText();
     narrationAudio.pause();
     narrationAudio.src = audioFiles[currentLang];
     narrationAudio.currentTime = 0;
@@ -899,18 +917,18 @@ export function setupScene12(options = {}) {
       h.sprite.visible = circleHintVisible;
       if (circleHintVisible) {
         const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3 + h.phase);
-        const s = 0.1 * area.size * (0.85 + 0.25 * pulse);
+        const s = Math.max(0.14, 0.14 * area.size * (0.85 + 0.25 * pulse));
         h.sprite.scale.set(s, s, 1);
         h.sprite.position.set(h.x, h.y, h.z);
-        h.mat.opacity = 0.5 + 0.4 * pulse;
+        h.mat.opacity = 0.55 + 0.4 * pulse;
       }
       if (h.rippleT >= 0) {
         h.rippleT += delta;
         const p = Math.min(1, h.rippleT / 0.6);
-        const s = 0.1 * area.size * (0.8 + 1.8 * p);
+        const s = Math.max(0.14, 0.14 * area.size * (0.8 + 1.8 * p));
         h.ripple.scale.set(s, s, 1);
         h.ripple.position.set(h.x, h.y, h.z);
-        h.rippleMat.opacity = (1 - p) * 0.8;
+        h.rippleMat.opacity = (1 - p) * 0.85;
         if (p >= 1) {
           h.rippleT = -1;
           h.ripple.visible = false;
@@ -970,9 +988,9 @@ export function setupScene12(options = {}) {
       clearTimeout(moralHideTimer);
       moralHideTimer = null;
     }
-    if (moralEl && moralEl.parentNode) {
-      moralEl.parentNode.removeChild(moralEl);
-      moralEl = null;
+    if (badgeEl && badgeEl.parentNode) {
+      badgeEl.parentNode.removeChild(badgeEl);
+      badgeEl = null;
     }
 
     clearCircleHintRings();
@@ -1031,4 +1049,3 @@ export function setupScene12(options = {}) {
     }
   };
 }
-```[cite: 5, 6]
