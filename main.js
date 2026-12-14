@@ -14,6 +14,12 @@ const STAND_UP_ROTATION_X = Math.PI / 2;
 // Larger scale so the 3D scene reads clearly on the marker
 const MODEL_SCALE = 0.7;
 
+// Forced fallback settings for Scene 11 when physical book target fails to track
+const SCENE11_NUMBER = 11;
+const SCENE11_AUTO_FORCE_DELAY_MS = 2500;
+const FORCED_SCENE11_SCALE = 0.35;
+const FORCED_SCENE11_OFFSET = new THREE.Vector3(0, -0.35, -1.65);
+
 // Short grace period (ms) before showing "target lost" when moving camera/marker close
 const TARGET_LOST_GRACE_MS = 350;
 
@@ -59,6 +65,9 @@ let currentLangKey = 'MURUT';
 let isStarting = false;
 let cleanupPointerListener = null;
 let targetLostTimer = null;
+let autoForceTimer = null;
+let isForcedVisible = false;
+let anchorRef = null;
 
 const narrationAudio = new Audio();
 narrationAudio.preload = 'none';
@@ -203,11 +212,63 @@ function clearContainerVisuals({ removeMindarUI = true } = {}) {
   }
 }
 
+function attachSceneToForcedCamera() {
+  if (!mindarThree || !activeSceneModule?.group || currentSceneNumber !== SCENE11_NUMBER) return;
+  const { scene, camera, renderer } = mindarThree;
+
+  if (!scene.children.includes(camera)) {
+    scene.add(camera);
+  }
+
+  activeSceneModule.group.removeFromParent();
+  activeSceneModule.group.position.copy(FORCED_SCENE11_OFFSET);
+  activeSceneModule.group.rotation.set(0.18, 0, 0);
+  activeSceneModule.group.scale.setScalar(FORCED_SCENE11_SCALE);
+  activeSceneModule.group.visible = true;
+  camera.add(activeSceneModule.group);
+
+  if (typeof activeSceneModule.attachGestures === 'function' && renderer?.domElement) {
+    activeSceneModule.attachGestures(renderer.domElement, camera);
+  }
+
+  isForcedVisible = true;
+  setStatus('Scene 11 dipaksa aktif (mod sandaran buku fizikal) — sapu kabus untuk melihat!');
+}
+
+function attachSceneToAnchor() {
+  if (!anchorRef || !activeSceneModule?.group) return;
+  activeSceneModule.group.removeFromParent();
+  activeSceneModule.group.position.set(0, 0, 0);
+  activeSceneModule.group.rotation.set(STAND_UP_ROTATION_X, 0, 0);
+  activeSceneModule.group.scale.setScalar(MODEL_SCALE);
+  activeSceneModule.group.visible = true;
+  anchorRef.group.add(activeSceneModule.group);
+  isForcedVisible = false;
+}
+
+export function forceScene11Now() {
+  if (autoForceTimer) {
+    clearTimeout(autoForceTimer);
+    autoForceTimer = null;
+  }
+  if (currentSceneNumber === SCENE11_NUMBER && activeSceneModule?.group && mindarThree) {
+    attachSceneToForcedCamera();
+  }
+}
+
+window.forceScene11Now = forceScene11Now;
+
 async function stopCurrentAR() {
   if (targetLostTimer) {
     clearTimeout(targetLostTimer);
     targetLostTimer = null;
   }
+  if (autoForceTimer) {
+    clearTimeout(autoForceTimer);
+    autoForceTimer = null;
+  }
+  isForcedVisible = false;
+  anchorRef = null;
 
   if (cleanupPointerListener) {
     cleanupPointerListener();
@@ -315,7 +376,6 @@ async function startAR(event) {
     await stopCurrentAR();
     setStatus(`Memuatkan target & meminta kamera untuk ${activeScene.title}...`);
 
-    // Balanced smoothing so moving close stays responsive without sticking or heavy jitter
     mindarThree = new MindARThree({
       container,
       imageTargetSrc: COMBINED_MIND_PATH,
@@ -332,6 +392,7 @@ async function startAR(event) {
     scene.add(hemiLight);
 
     const anchor = mindarThree.addAnchor(targetIndex);
+    anchorRef = anchor;
     const modelPath = activeScene.src;
     activeAudioCandidates = getAudioCandidates(sceneNumber, currentLangKey);
     activeAudioIndex = 0;
@@ -406,10 +467,18 @@ async function startAR(event) {
         clearTimeout(targetLostTimer);
         targetLostTimer = null;
       }
+      if (autoForceTimer) {
+        clearTimeout(autoForceTimer);
+        autoForceTimer = null;
+      }
+      if (isForcedVisible) {
+        attachSceneToAnchor();
+      }
       setStatus(`Penanda ${activeScene.title} dikesan! Model AR aktif.`);
     };
 
     anchor.onTargetLost = () => {
+      if (isForcedVisible) return;
       if (targetLostTimer) clearTimeout(targetLostTimer);
       targetLostTimer = setTimeout(() => {
         targetLostTimer = null;
@@ -422,6 +491,15 @@ async function startAR(event) {
 
     container.classList.add('is-running');
     setStatus(`Kamera AR aktif (${activeScene.title}) — halakan ke penanda`);
+
+    if (sceneNumber === SCENE11_NUMBER) {
+      autoForceTimer = setTimeout(() => {
+        autoForceTimer = null;
+        if (!isForcedVisible && activeSceneModule?.group) {
+          attachSceneToForcedCamera();
+        }
+      }, SCENE11_AUTO_FORCE_DELAY_MS);
+    }
 
     const clock = new THREE.Clock();
     renderer.setAnimationLoop(() => {
@@ -442,6 +520,10 @@ async function startAR(event) {
 
 document.addEventListener('request-ar-start', (e) => {
   startAR(e);
+});
+
+document.addEventListener('request-ar-force-scene11', () => {
+  forceScene11Now();
 });
 
 document.addEventListener('request-ar-language', (e) => {
