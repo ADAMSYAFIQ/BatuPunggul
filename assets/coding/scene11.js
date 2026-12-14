@@ -82,38 +82,35 @@ export function setupScene11(options = {}) {
   const {
     modelPath = './assets/models/scene11.glb',
     initialLang = 'murut',
-    smokeCount = 440, // number of mist puffs
-    smokeSize = 0.26, // size of each puff as a fraction of the plane size
-    fogHeight = 0.75, // how high the mist reaches on the pillars (1 = hides them completely)
-    fogStormColor = 0x8f7fb8, // purple left behind by the storm
-    fogMorningColor = 0xd3d6e6, // pale grey-lavender morning mist
-    autoClearThreshold = 0.5, // rub away this much of the mist and the rest lifts by itself
-    dimUnderSmoke = 0.6, // how dark the model is while it is hidden (1 = no change)
+    smokeCount = 440,
+    smokeSize = 0.26,
+    fogHeight = 0.75,
+    fogStormColor = 0x8f7fb8,
+    fogMorningColor = 0xd3d6e6,
+    autoClearThreshold = 0.5,
+    dimUnderSmoke = 0.6,
     showHint = true,
     hintColor = 0xffc857,
     showHintMessage = true,
     hintText = {},
-    // Sound. If a file is missing, a simple generated sound is used instead.
-    mistAudioPath = './assets/audio/mist.mp3', // misty phase, fades out as the mist lifts
-    forestAudioPath = './assets/audio/forest.mp3', // morning forest, fades in as the mist lifts
-    riverAudioPath = './assets/audio/river.mp3', // always there, quiet in the mist and clearer in the morning
-    soundVolume = 0.7, // overall level
-    mistVolume = 0.9, // balance the three layers against each other (0 to 1)
+    mistAudioPath = './assets/audio/mist.mp3',
+    forestAudioPath = './assets/audio/forest.mp3',
+    riverAudioPath = './assets/audio/river.mp3',
+    soundVolume = 0.7,
+    mistVolume = 0.9,
     forestVolume = 0.8,
     riverVolume = 0.7,
     onAudioStateChange = null,
     onSmokeStateChange = null,
-    onWipeProgress = null // called with 0..1 while the child rubs the mist away
+    onWipeProgress = null
   } = options;
 
   let disposed = false;
 
   const group = new THREE.Group();
-  // Model, mist and light all live in `spin`, so rotating or zooming moves them together
   const spin = new THREE.Group();
   group.add(spin);
 
-  // Size of the plane and the mist layer (fitted to the model once it loads)
   const area = {
     minX: -0.75,
     maxX: 0.75,
@@ -127,8 +124,8 @@ export function setupScene11(options = {}) {
     cz: 0,
     size: 1.5
   };
-  let focus = []; // pillar positions that the mist clings to
-  const emissiveMats = []; // model materials that fade up once the mist lifts
+  let focus = [];
+  const emissiveMats = [];
 
   /* ---------- Hint message & 3D circle rings ---------- */
 
@@ -299,8 +296,6 @@ export function setupScene11(options = {}) {
       fitToModel(gltf.scene);
       buildCircleHintRings();
 
-      // Models exported from Blender often use only an emissive texture, which
-      // lights do not affect, so the fade-up is applied to those materials directly.
       const seen = new Set();
       gltf.scene.traverse((o) => {
         const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
@@ -319,29 +314,28 @@ export function setupScene11(options = {}) {
     }
   );
 
-  // Cold purple-grey light under the mist, turning to plain pale morning light
   const stormLight = new THREE.Color(0xb7b0d6);
   const dayLight = new THREE.Color(0xe9eef7);
   const revealLight = new THREE.PointLight(0xb7b0d6, 1.6, 6);
   revealLight.position.set(0, 1.8, 1.0);
   spin.add(revealLight);
 
-  /* ---------- 2. Mist (clings to the pillars, then lifts from the top down) ---------- */
+  /* ---------- 2. Mist ---------- */
 
   const stormA = rgb(fogStormColor);
-  const stormB = rgb(0x7a8bb8); // a cooler blue-grey for variety
+  const stormB = rgb(0x7a8bb8);
   const morning = rgb(fogMorningColor);
 
   const fogPositions = new Float32Array(smokeCount * 3);
-  const fogColors = new Float32Array(smokeCount * 4); // r, g, b, alpha per puff
+  const fogColors = new Float32Array(smokeCount * 4);
   const fogSeeds = new Float32Array(smokeCount);
-  const fogH = new Float32Array(smokeCount); // 0 = ground, 1 = top of the mist
+  const fogH = new Float32Array(smokeCount);
   const fogSpeed = new Float32Array(smokeCount);
-  const fogAnchor = new Int16Array(smokeCount); // which pillar it clings to, -1 = free
+  const fogAnchor = new Int16Array(smokeCount);
   const fogRadius = new Float32Array(smokeCount);
   const fogAngle = new Float32Array(smokeCount);
   const fogOrbit = new Float32Array(smokeCount);
-  const wiped = new Float32Array(smokeCount); // 0 = thick mist, 1 = rubbed away
+  const wiped = new Float32Array(smokeCount);
 
   for (let i = 0; i < smokeCount; i++) {
     fogSeeds[i] = Math.random() * Math.PI * 2;
@@ -357,7 +351,6 @@ export function setupScene11(options = {}) {
   }
 
   function placePuff(i) {
-    // Roughly 40% of the mist wraps around the pillars, the rest lies across the plane
     const anchored = focus.length > 0 && Math.random() < 0.4;
     if (anchored) {
       fogAnchor[i] = i % focus.length;
@@ -369,7 +362,7 @@ export function setupScene11(options = {}) {
       fogAnchor[i] = -1;
       fogPositions[i * 3] = area.minX + Math.random() * (area.maxX - area.minX);
       fogPositions[i * 3 + 2] = area.minZ + Math.random() * (area.maxZ - area.minZ);
-      fogH[i] = Math.pow(Math.random(), 1.5); // thickest near the ground
+      fogH[i] = Math.pow(Math.random(), 1.5);
     }
     fogPositions[i * 3 + 1] = fogY(i);
     if (anchored) {
@@ -399,7 +392,6 @@ export function setupScene11(options = {}) {
     vertexColors: true,
     depthWrite: false
   });
-  // Very large points are cut off by some phone GPUs, so cap the size on screen
   fogMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <logdepthbuf_vertex>',
@@ -408,13 +400,12 @@ export function setupScene11(options = {}) {
   };
 
   const fogPoints = new THREE.Points(fogGeo, fogMat);
-  fogPoints.frustumCulled = false; // positions change every frame
+  fogPoints.frustumCulled = false;
   spin.add(fogPoints);
 
-  // 0 = thick mist covering the plane, 1 = lifted to reveal Batu Punggul
   let smokeClear = 0;
   let targetClear = 0;
-  let refillTimer = 0; // while > 0, rubbed-away mist comes back quickly
+  let refillTimer = 0;
   let lastProgress = -1;
 
   function notifySmokeState() {
@@ -441,7 +432,7 @@ export function setupScene11(options = {}) {
     else clearSmoke();
   }
 
-  /* ---------- 3. Morning birds (appear after the mist lifts) ---------- */
+  /* ---------- 3. Morning birds ---------- */
 
   const birds = [0, 1, 2, 3].map((i) => {
     const bird = createBird();
@@ -458,7 +449,6 @@ export function setupScene11(options = {}) {
     };
   });
 
-  // The tallest objects standing on the plane are the pillars
   function findFocusPoints(root) {
     let children = root.children.slice();
     while (children.length === 1 && children[0].children.length) {
@@ -483,14 +473,13 @@ export function setupScene11(options = {}) {
       });
     });
     if (items.length >= 2) {
-      items.sort((p, q) => q.area - p.area); // the biggest footprint is the ground
+      items.sort((p, q) => q.area - p.area);
       const objects = items.slice(1).sort((p, q) => q.maxY - q.minY - (p.maxY - p.minY));
       return objects.slice(0, 2);
     }
     return [];
   }
 
-  // Fit mist, light and birds to the size of the loaded model
   function fitToModel(root) {
     group.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root);
@@ -573,8 +562,6 @@ export function setupScene11(options = {}) {
     return 'none';
   }
 
-  // Before the reveal: one finger brushes the mist away.
-  // After the reveal: one finger rotates, two fingers pinch to zoom.
   function attachGestures(domElement, camera) {
     if (gestureCleanup) gestureCleanup();
 
@@ -590,7 +577,7 @@ export function setupScene11(options = {}) {
     }
 
     function onDown(e) {
-      startAmbience(); // browsers only allow sound after a touch
+      startAmbience();
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (domElement.setPointerCapture) {
         try {
@@ -653,7 +640,7 @@ export function setupScene11(options = {}) {
   let master = null;
   let soundStarted = false;
   let noiseBuffer = null;
-  let duck = 1; // lowered while the narration plays
+  let duck = 1;
   let soundTick = 0;
   let nextDrip = 1;
   let nextChirp = 1;
@@ -1176,4 +1163,3 @@ export function setupScene11(options = {}) {
     }
   };
 }
-```[cite: 6]
