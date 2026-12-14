@@ -97,7 +97,6 @@ export function setupScene11(options = {}) {
     mistAudioPath = './assets/audio/mist.mp3', // misty phase, fades out as the mist lifts
     forestAudioPath = './assets/audio/forest.mp3', // morning forest, fades in as the mist lifts
     riverAudioPath = './assets/audio/river.mp3', // always there, quiet in the mist and clearer in the morning
-    revealAudioPath = './assets/audio/scene11_reveal.mp3', // optional short swell when the mist lifts
     soundVolume = 0.7, // overall level
     mistVolume = 0.9, // balance the three layers against each other (0 to 1)
     forestVolume = 0.8,
@@ -658,8 +657,8 @@ export function setupScene11(options = {}) {
   let soundTick = 0;
   let nextDrip = 1;
   let nextChirp = 1;
-  const fileData = { mist: null, forest: null, river: null, reveal: null };
-  const buffers = { mist: null, forest: null, river: null, reveal: null };
+  const fileData = { mist: null, forest: null, river: null };
+  const buffers = { mist: null, forest: null, river: null };
   const nodes = {};
 
   function loadSoundFile(key, path) {
@@ -674,7 +673,6 @@ export function setupScene11(options = {}) {
   loadSoundFile('mist', mistAudioPath);
   loadSoundFile('forest', forestAudioPath);
   loadSoundFile('river', riverAudioPath);
-  loadSoundFile('reveal', revealAudioPath);
 
   function decodeFile(key, c) {
     const data = fileData[key];
@@ -797,13 +795,6 @@ export function setupScene11(options = {}) {
   function playReveal() {
     if (!ctx || !master || disposed) return;
     const t = ctx.currentTime;
-    if (buffers.reveal) {
-      const src = ctx.createBufferSource();
-      src.buffer = buffers.reveal;
-      src.connect(master);
-      src.start(t);
-      return;
-    }
     const src = ctx.createBufferSource();
     src.buffer = noiseBuffer;
     src.loop = true;
@@ -840,8 +831,6 @@ export function setupScene11(options = {}) {
     buffers.forest = await decodeFile('forest', c);
     if (disposed || ctx !== c) return;
     buffers.river = await decodeFile('river', c);
-    if (disposed || ctx !== c) return;
-    buffers.reveal = await decodeFile('reveal', c);
     if (disposed || ctx !== c) return;
 
     nodes.mistGain = ctx.createGain();
@@ -1187,4 +1176,4 @@ export function setupScene11(options = {}) {
     }
   };
 }
-
+```[cite: 6]
