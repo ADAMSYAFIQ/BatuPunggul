@@ -72,7 +72,7 @@ export function setupScene9(options = {}) {
     groundY = 0,
     runDirection = [1, 0, 0],
     dogChickenSpeed = 0.85,
-    runAnimTimeScale = 1.2,
+    runAnimTimeScale = 1.85,
     maxTravelDistance = null,
     runKeywords = [
       'canine_000002',
@@ -98,7 +98,6 @@ export function setupScene9(options = {}) {
       'hound',
       'anjing',
       'canine',
-      'wolf',
       'chicken',
       'hen',
       'rooster',
@@ -318,29 +317,19 @@ export function setupScene9(options = {}) {
     }
   }
 
-  function matchesAnimalKeyword(name) {
-    const lower = (name || '').toLowerCase();
-    return dogChickenKeywords.some((k) => lower.includes(k));
-  }
-
-  function findMovableTarget(obj, root) {
+  function isDogOrChicken(obj) {
     let cur = obj;
-    while (cur && cur !== root) {
-      if (matchesAnimalKeyword(cur.name)) {
-        let node = cur;
-        while (node.parent && node.parent !== root && matchesAnimalKeyword(node.parent.name)) {
-          node = node.parent;
-        }
-        return node;
-      }
+    while (cur) {
+      const name = (cur.name || '').toLowerCase();
+      if (dogChickenKeywords.some((k) => name.includes(k))) return true;
       cur = cur.parent;
     }
-    return null;
+    return false;
   }
 
   function resetDogChickenToStart() {
     for (const entry of dogChickenEntries) {
-      entry.mover.position.set(0, 0, 0);
+      entry.obj.position.copy(entry.startPos);
       entry.distance = 0;
     }
   }
@@ -348,32 +337,27 @@ export function setupScene9(options = {}) {
   function collectTargets(root) {
     hitMeshes.length = 0;
     dogChickenEntries.length = 0;
-    const seenTargets = new Set();
-    const namedNodes = [];
+    const seenRoots = new Set();
 
     root.traverse((obj) => {
-      if (obj.name) namedNodes.push(obj.name);
       if (obj.isMesh || obj.isSkinnedMesh) {
         hitMeshes.push(obj);
       }
-      const target = findMovableTarget(obj, root);
-      if (target && !seenTargets.has(target.uuid) && target.parent) {
-        seenTargets.add(target.uuid);
-        const parent = target.parent;
-        const mover = new THREE.Group();
-        mover.name = `${target.name || 'animal'}_mover`;
-        parent.add(mover);
-        mover.add(target);
-
-        dogChickenEntries.push({
-          label: target.name || '(unnamed)',
-          mover,
-          distance: 0
-        });
+      if (isDogOrChicken(obj)) {
+        let top = obj;
+        while (top.parent && top.parent !== root) {
+          top = top.parent;
+        }
+        if (!seenRoots.has(top.uuid)) {
+          seenRoots.add(top.uuid);
+          dogChickenEntries.push({
+            obj: top,
+            startPos: top.position.clone(),
+            distance: 0
+          });
+        }
       }
     });
-
-    console.log('[Scene9] All named nodes:', namedNodes);
   }
 
   const loader = new GLTFLoader();
@@ -414,8 +398,8 @@ export function setupScene9(options = {}) {
 
       console.log('[Scene9] Clips:', clips.map((c) => c.name || '(unnamed)'));
       console.log(
-        '[Scene9] Dog/Chicken targets:',
-        dogChickenEntries.map((e) => e.label)
+        '[Scene9] Dog/Chicken roots:',
+        dogChickenEntries.map((e) => e.obj.name || '(unnamed)')
       );
       console.log('[Scene9] Loop distance:', loopDistance);
     },
@@ -492,11 +476,11 @@ export function setupScene9(options = {}) {
         entry.distance += step;
 
         if (entry.distance >= loopDistance) {
-          entry.mover.position.set(0, 0, 0);
+          entry.obj.position.copy(entry.startPos);
           entry.distance = 0;
         } else {
-          entry.mover.position.x += moveDir.x * step;
-          entry.mover.position.z += moveDir.z * step;
+          entry.obj.position.x += moveDir.x * step;
+          entry.obj.position.z += moveDir.z * step;
         }
       }
     }
@@ -553,4 +537,3 @@ export function setupScene9(options = {}) {
     }
   };
 }
-```[cite: 4]
