@@ -98,6 +98,8 @@ export function setupScene9(options = {}) {
       'hound',
       'anjing',
       'canine',
+      'armature.003',
+      'armature002',
       'chicken',
       'hen',
       'rooster',
