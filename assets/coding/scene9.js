@@ -66,6 +66,75 @@ function createTapHintUI() {
   return hint;
 }
 
+function createSceneTrees(groundY = 0) {
+  const treesGroup = new THREE.Group();
+  treesGroup.name = 'Scene9Trees';
+
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x4a3525,
+    roughness: 0.9,
+    metalness: 0.05
+  });
+
+  const foliageDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x1f4d36,
+    roughness: 0.8,
+    metalness: 0.02
+  });
+
+  const foliageMidMat = new THREE.MeshStandardMaterial({
+    color: 0x2d6a4f,
+    roughness: 0.78,
+    metalness: 0.02
+  });
+
+  const trunkGeo = new THREE.CylinderGeometry(0.022, 0.036, 0.22, 7);
+  trunkGeo.translate(0, 0.11, 0);
+
+  const tier1Geo = new THREE.ConeGeometry(0.14, 0.24, 7);
+  tier1Geo.translate(0, 0.26, 0);
+
+  const tier2Geo = new THREE.ConeGeometry(0.105, 0.2, 7);
+  tier2Geo.translate(0, 0.39, 0);
+
+  const placements = [
+    { x: -0.45, z: -0.36, scale: 1.05, foliage: foliageDarkMat },
+    { x: -0.18, z: -0.44, scale: 1.2, foliage: foliageMidMat },
+    { x: 0.24, z: -0.42, scale: 0.95, foliage: foliageDarkMat },
+    { x: 0.48, z: -0.3, scale: 1.12, foliage: foliageMidMat },
+    { x: -0.48, z: 0.28, scale: 0.9, foliage: foliageMidMat },
+    { x: 0.46, z: 0.32, scale: 1.08, foliage: foliageDarkMat }
+  ];
+
+  placements.forEach((p, idx) => {
+    const tree = new THREE.Group();
+    tree.name = `Scene9Tree_${idx}`;
+
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    const crown1 = new THREE.Mesh(tier1Geo, p.foliage);
+    const crown2 = new THREE.Mesh(tier2Geo, p.foliage);
+
+    tree.add(trunk, crown1, crown2);
+    tree.position.set(p.x, groundY, p.z);
+    tree.scale.setScalar(p.scale);
+    tree.rotation.y = idx * 0.9;
+
+    treesGroup.add(tree);
+  });
+
+  return {
+    treesGroup,
+    disposeTrees() {
+      trunkGeo.dispose();
+      tier1Geo.dispose();
+      tier2Geo.dispose();
+      trunkMat.dispose();
+      foliageDarkMat.dispose();
+      foliageMidMat.dispose();
+    }
+  };
+}
+
 export function setupScene9(options = {}) {
   const {
     modelPath = './assets/models/scene9.glb',
@@ -128,6 +197,9 @@ export function setupScene9(options = {}) {
   const group = new THREE.Group();
   const contentRoot = new THREE.Group();
   group.add(contentRoot);
+
+  const { treesGroup, disposeTrees } = createSceneTrees(groundY);
+  contentRoot.add(treesGroup);
 
   const hintEl = createTapHintUI();
 
@@ -497,6 +569,7 @@ export function setupScene9(options = {}) {
       hintEl.parentNode.removeChild(hintEl);
     }
 
+    disposeTrees();
     group.remove(rainPoints);
     rainGeo.dispose();
     rainMat.dispose();
