@@ -71,8 +71,8 @@ export function setupScene9(options = {}) {
     modelPath = './assets/models/scene9.glb',
     groundY = 0,
     runDirection = [1, 0, 0],
-    dogChickenSpeed = 0.42,
-    runAnimTimeScale = 1.85,
+    dogChickenSpeed = 0.85,
+    runAnimTimeScale = 1.2,
     maxTravelDistance = null,
     runKeywords = [
       'canine_000002',
