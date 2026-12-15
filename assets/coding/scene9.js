@@ -349,8 +349,10 @@ export function setupScene9(options = {}) {
     hitMeshes.length = 0;
     dogChickenEntries.length = 0;
     const seenTargets = new Set();
+    const namedNodes = [];
 
     root.traverse((obj) => {
+      if (obj.name) namedNodes.push(obj.name);
       if (obj.isMesh || obj.isSkinnedMesh) {
         hitMeshes.push(obj);
       }
@@ -370,6 +372,8 @@ export function setupScene9(options = {}) {
         });
       }
     });
+
+    console.log('[Scene9] All named nodes:', namedNodes);
   }
 
   const loader = new GLTFLoader();
@@ -410,7 +414,7 @@ export function setupScene9(options = {}) {
 
       console.log('[Scene9] Clips:', clips.map((c) => c.name || '(unnamed)'));
       console.log(
-        '[Scene9] Dog/Chicken roots:',
+        '[Scene9] Dog/Chicken targets:',
         dogChickenEntries.map((e) => e.label)
       );
       console.log('[Scene9] Loop distance:', loopDistance);
@@ -549,3 +553,4 @@ export function setupScene9(options = {}) {
     }
   };
 }
+```[cite: 4]
