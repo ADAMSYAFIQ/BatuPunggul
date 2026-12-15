@@ -327,7 +327,6 @@ export function setupScene9(options = {}) {
     let cur = obj;
     while (cur && cur !== root) {
       if (matchesAnimalKeyword(cur.name)) {
-        // Climb only while ancestors also belong to the same animal node, stopping before root
         let node = cur;
         while (node.parent && node.parent !== root && matchesAnimalKeyword(node.parent.name)) {
           node = node.parent;
@@ -341,7 +340,7 @@ export function setupScene9(options = {}) {
 
   function resetDogChickenToStart() {
     for (const entry of dogChickenEntries) {
-      entry.obj.position.copy(entry.startPos);
+      entry.mover.position.set(0, 0, 0);
       entry.distance = 0;
     }
   }
@@ -356,11 +355,17 @@ export function setupScene9(options = {}) {
         hitMeshes.push(obj);
       }
       const target = findMovableTarget(obj, root);
-      if (target && !seenTargets.has(target.uuid)) {
+      if (target && !seenTargets.has(target.uuid) && target.parent) {
         seenTargets.add(target.uuid);
+        const parent = target.parent;
+        const mover = new THREE.Group();
+        mover.name = `${target.name || 'animal'}_mover`;
+        parent.add(mover);
+        mover.add(target);
+
         dogChickenEntries.push({
-          obj: target,
-          startPos: target.position.clone(),
+          label: target.name || '(unnamed)',
+          mover,
           distance: 0
         });
       }
@@ -406,7 +411,7 @@ export function setupScene9(options = {}) {
       console.log('[Scene9] Clips:', clips.map((c) => c.name || '(unnamed)'));
       console.log(
         '[Scene9] Dog/Chicken roots:',
-        dogChickenEntries.map((e) => e.obj.name || '(unnamed)')
+        dogChickenEntries.map((e) => e.label)
       );
       console.log('[Scene9] Loop distance:', loopDistance);
     },
@@ -483,11 +488,11 @@ export function setupScene9(options = {}) {
         entry.distance += step;
 
         if (entry.distance >= loopDistance) {
-          entry.obj.position.copy(entry.startPos);
+          entry.mover.position.set(0, 0, 0);
           entry.distance = 0;
         } else {
-          entry.obj.position.x += moveDir.x * step;
-          entry.obj.position.z += moveDir.z * step;
+          entry.mover.position.x += moveDir.x * step;
+          entry.mover.position.z += moveDir.z * step;
         }
       }
     }
