@@ -98,6 +98,7 @@ export function setupScene9(options = {}) {
       'hound',
       'anjing',
       'canine',
+      'wolf',
       'chicken',
       'hen',
       'rooster',
@@ -317,14 +318,25 @@ export function setupScene9(options = {}) {
     }
   }
 
-  function isDogOrChicken(obj) {
+  function matchesAnimalKeyword(name) {
+    const lower = (name || '').toLowerCase();
+    return dogChickenKeywords.some((k) => lower.includes(k));
+  }
+
+  function findMovableTarget(obj, root) {
     let cur = obj;
-    while (cur) {
-      const name = (cur.name || '').toLowerCase();
-      if (dogChickenKeywords.some((k) => name.includes(k))) return true;
+    while (cur && cur !== root) {
+      if (matchesAnimalKeyword(cur.name)) {
+        // Climb only while ancestors also belong to the same animal node, stopping before root
+        let node = cur;
+        while (node.parent && node.parent !== root && matchesAnimalKeyword(node.parent.name)) {
+          node = node.parent;
+        }
+        return node;
+      }
       cur = cur.parent;
     }
-    return false;
+    return null;
   }
 
   function resetDogChickenToStart() {
@@ -337,25 +349,20 @@ export function setupScene9(options = {}) {
   function collectTargets(root) {
     hitMeshes.length = 0;
     dogChickenEntries.length = 0;
-    const seenRoots = new Set();
+    const seenTargets = new Set();
 
     root.traverse((obj) => {
       if (obj.isMesh || obj.isSkinnedMesh) {
         hitMeshes.push(obj);
       }
-      if (isDogOrChicken(obj)) {
-        let top = obj;
-        while (top.parent && top.parent !== root) {
-          top = top.parent;
-        }
-        if (!seenRoots.has(top.uuid)) {
-          seenRoots.add(top.uuid);
-          dogChickenEntries.push({
-            obj: top,
-            startPos: top.position.clone(),
-            distance: 0
-          });
-        }
+      const target = findMovableTarget(obj, root);
+      if (target && !seenTargets.has(target.uuid)) {
+        seenTargets.add(target.uuid);
+        dogChickenEntries.push({
+          obj: target,
+          startPos: target.position.clone(),
+          distance: 0
+        });
       }
     });
   }
