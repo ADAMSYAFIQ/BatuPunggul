@@ -34,12 +34,45 @@ function createAudio(url, { volume = 0.7, loop = false } = {}) {
   return audio;
 }
 
+function createTapHintUI() {
+  const existing = document.getElementById('scene9-tap-hint');
+  if (existing) existing.remove();
+
+  const hint = document.createElement('div');
+  hint.id = 'scene9-tap-hint';
+  hint.className = 'scene9-tap-hint';
+  hint.textContent = 'Klik / ketik pada watak untuk berlari';
+  hint.style.cssText = [
+    'position: fixed',
+    'left: 50%',
+    'bottom: 84px',
+    'transform: translateX(-50%)',
+    'z-index: 40',
+    'padding: 8px 16px',
+    'border-radius: 999px',
+    'background: rgba(15, 23, 42, 0.82)',
+    'color: #f8fafc',
+    'font-family: system-ui, -apple-system, sans-serif',
+    'font-size: 13px',
+    'font-weight: 600',
+    'letter-spacing: 0.01em',
+    'box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28)',
+    'backdrop-filter: blur(6px)',
+    'pointer-events: none',
+    'transition: opacity 0.25s ease, transform 0.25s ease'
+  ].join(';');
+
+  document.body.appendChild(hint);
+  return hint;
+}
+
 export function setupScene9(options = {}) {
   const {
     modelPath = './assets/models/scene9.glb',
     groundY = 0,
     runDirection = [1, 0, 0],
-    dogChickenSpeed = 0.14,
+    dogChickenSpeed = 0.42,
+    runAnimTimeScale = 1.85,
     maxTravelDistance = null,
     runKeywords = [
       'canine_000002',
@@ -93,6 +126,19 @@ export function setupScene9(options = {}) {
   const group = new THREE.Group();
   const contentRoot = new THREE.Group();
   group.add(contentRoot);
+
+  const hintEl = createTapHintUI();
+
+  function updateHintVisibility() {
+    if (!hintEl || disposed) return;
+    if (isRunning) {
+      hintEl.style.opacity = '0';
+      hintEl.style.transform = 'translateX(-50%) translateY(6px)';
+    } else {
+      hintEl.style.opacity = '1';
+      hintEl.style.transform = 'translateX(-50%) translateY(0)';
+    }
+  }
 
   const moveDir = new THREE.Vector3(...runDirection);
   if (moveDir.lengthSq() === 0) moveDir.set(1, 0, 0);
@@ -264,7 +310,7 @@ export function setupScene9(options = {}) {
     if (!mixer) return;
     if (isRunning && runActions.length > 0) {
       idleActions.forEach((a) => setActionActive(a, false));
-      runActions.forEach((a) => setActionActive(a, true, 1.2));
+      runActions.forEach((a) => setActionActive(a, true, runAnimTimeScale));
     } else {
       runActions.forEach((a) => setActionActive(a, false));
       idleActions.forEach((a) => setActionActive(a, true, 1.0));
@@ -346,6 +392,7 @@ export function setupScene9(options = {}) {
 
         isRunning = false;
         syncAnimations();
+        updateHintVisibility();
         mixer.update(0);
       }
 
@@ -372,6 +419,7 @@ export function setupScene9(options = {}) {
     }
 
     syncAnimations();
+    updateHintVisibility();
     if (typeof onRunToggle === 'function') {
       onRunToggle(isRunning);
     }
@@ -442,6 +490,10 @@ export function setupScene9(options = {}) {
     if (disposed) return;
     disposed = true;
     stopAllAudio();
+
+    if (hintEl && hintEl.parentNode) {
+      hintEl.parentNode.removeChild(hintEl);
+    }
 
     group.remove(rainPoints);
     rainGeo.dispose();
