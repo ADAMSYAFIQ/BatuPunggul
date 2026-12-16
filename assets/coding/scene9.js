@@ -106,6 +106,8 @@ function createSceneTrees(groundY = 0) {
     { x: 0.46, z: 0.32, scale: 1.08, foliage: foliageDarkMat }
   ];
 
+  const treeNodes = [];
+
   placements.forEach((p, idx) => {
     const tree = new THREE.Group();
     tree.name = `Scene9Tree_${idx}`;
@@ -120,10 +122,55 @@ function createSceneTrees(groundY = 0) {
     tree.rotation.y = idx * 0.9;
 
     treesGroup.add(tree);
+    treeNodes.push({ node: tree, baseX: p.x, baseZ: p.z, baseScale: p.scale });
   });
+
+  function alignTreesToScene(gltfRoot, parentGroup) {
+    parentGroup.updateMatrixWorld(true);
+    const sceneBox = new THREE.Box3().setFromObject(gltfRoot);
+    if (sceneBox.isEmpty()) return;
+
+    const min = parentGroup.worldToLocal(sceneBox.min.clone());
+    const max = parentGroup.worldToLocal(sceneBox.max.clone());
+    const spanX = Math.max(0.2, max.x - min.x);
+    const spanZ = Math.max(0.2, max.z - min.z);
+    const centerX = (min.x + max.x) * 0.5;
+    const centerZ = (min.z + max.z) * 0.5;
+
+    // Detect flat ground/plane mesh top Y if one exists, otherwise use scene min.y
+    let surfaceY = min.y;
+    let widestArea = 0;
+    gltfRoot.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const meshBox = new THREE.Box3().setFromObject(obj);
+      if (meshBox.isEmpty()) return;
+      const mMin = parentGroup.worldToLocal(meshBox.min.clone());
+      const mMax = parentGroup.worldToLocal(meshBox.max.clone());
+      const w = mMax.x - mMin.x;
+      const d = mMax.z - mMin.z;
+      const h = mMax.y - mMin.y;
+      const area = w * d;
+      if (area > widestArea && h < Math.max(w, d) * 0.35) {
+        widestArea = area;
+        surfaceY = mMax.y;
+      }
+    });
+
+    const scaleFactor = Math.max(0.4, Math.min(spanX, spanZ) / 1.1);
+
+    for (const item of treeNodes) {
+      item.node.position.set(
+        centerX + item.baseX * scaleFactor,
+        surfaceY,
+        centerZ + item.baseZ * scaleFactor
+      );
+      item.node.scale.setScalar(item.baseScale * scaleFactor);
+    }
+  }
 
   return {
     treesGroup,
+    alignTreesToScene,
     disposeTrees() {
       trunkGeo.dispose();
       tier1Geo.dispose();
@@ -198,7 +245,7 @@ export function setupScene9(options = {}) {
   const contentRoot = new THREE.Group();
   group.add(contentRoot);
 
-  const { treesGroup, disposeTrees } = createSceneTrees(groundY);
+  const { treesGroup, alignTreesToScene, disposeTrees } = createSceneTrees(groundY);
   contentRoot.add(treesGroup);
 
   const hintEl = createTapHintUI();
@@ -443,6 +490,7 @@ export function setupScene9(options = {}) {
 
       contentRoot.add(gltf.scene);
       group.updateMatrixWorld(true);
+      alignTreesToScene(gltf.scene, contentRoot);
       collectTargets(gltf.scene);
       fitBoundsAndTravelLimit(gltf.scene);
 
