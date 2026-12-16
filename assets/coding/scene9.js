@@ -159,7 +159,7 @@ export function setupScene9(options = {}) {
   const {
     modelPath = './assets/models/scene9.glb',
     groundY = 0,
-    treeGroundY = 0.08,
+    treeGroundY = 0.3,
     runDirection = [1, 0, 0],
     dogChickenSpeed = 0.85,
     runAnimTimeScale = 1.85,
@@ -205,7 +205,7 @@ export function setupScene9(options = {}) {
     rainHeightOffset = 0.02,
     rainExtraHeight = 0.85,
     treeCount = 5,
-    treeScale = 1.5,
+    treeScale = 2.4,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -226,7 +226,6 @@ export function setupScene9(options = {}) {
   const contentRoot = new THREE.Group();
   group.add(contentRoot);
 
-  // Create trees immediately at explicit treeGroundY so they stay above the ground plane
   const initialEntries = [
     [-0.35, treeGroundY, -0.3, 1.0],
     [0.35, treeGroundY, -0.3, 1.08],
