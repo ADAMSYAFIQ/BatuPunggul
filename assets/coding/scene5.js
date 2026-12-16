@@ -483,8 +483,8 @@ function normalizeName(str) {
 }
 
 const DEFAULT_HINT_TEXT = {
-  murut: 'Ketuk Magun untuk melihat dia menolong anjing!',
-  bm: 'Ketuk Magun untuk melihat dia menolong anjing!',
+  murut: 'Klik Magun untuk melihat dia menolong anjing!',
+  bm: 'Klik Magun untuk melihat dia menolong anjing!',
   eng: 'Tap Magun to see him comfort the dog!'
 };
 
