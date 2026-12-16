@@ -79,92 +79,81 @@ function createTapHintUI(hintStyle = {}) {
   return hint;
 }
 
-// Instanced low-poly trees adapted from Scene 8 (AR-friendly materials)
-function createScene9TreeSet(entries, scale = 1) {
-  const trunkGeo = new THREE.CylinderGeometry(0.015, 0.024, 0.095, 6);
+// Standard low-poly trees using MeshBasicMaterial so they always show in AR
+function createScene9TreeGroup(entries, scale = 1) {
+  const trunkGeo = new THREE.CylinderGeometry(0.016, 0.025, 0.095, 6);
   trunkGeo.translate(0, 0.0475, 0);
 
-  const lowGeo = new THREE.ConeGeometry(0.105, 0.145, 7);
-  lowGeo.translate(0, 0.15, 0);
+  const lowGeo = new THREE.ConeGeometry(0.11, 0.15, 7);
+  lowGeo.translate(0, 0.155, 0);
 
-  const topGeo = new THREE.ConeGeometry(0.078, 0.12, 7);
-  topGeo.translate(0, 0.225, 0);
+  const topGeo = new THREE.ConeGeometry(0.082, 0.125, 7);
+  topGeo.translate(0, 0.23, 0);
 
-  const trunkMat = new THREE.MeshLambertMaterial({
+  const trunkMat = new THREE.MeshBasicMaterial({
     color: 0x6b4423,
     side: THREE.DoubleSide
   });
 
-  const leafMat = new THREE.MeshLambertMaterial({
-    color: 0xffffff,
-    side: THREE.DoubleSide
-  });
+  const leafColors = [0x388e54, 0x43a047, 0x2e7d32, 0x66bb6a];
+  const leafMats = leafColors.map(
+    (hex) =>
+      new THREE.MeshBasicMaterial({
+        color: hex,
+        side: THREE.DoubleSide
+      })
+  );
 
-  const count = entries.length;
-  const trunk = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-  const low = new THREE.InstancedMesh(lowGeo, leafMat, count);
-  const top = new THREE.InstancedMesh(topGeo, leafMat, count);
-  [trunk, low, top].forEach((m) => {
-    m.frustumCulled = false;
-    m.renderOrder = 5;
-  });
+  const root = new THREE.Group();
+  root.name = 'Scene9Trees';
 
-  const palette = ['#388e54', '#43a047', '#2e7d32', '#66bb6a'].map((c) => new THREE.Color(c));
-  const data = entries.map(({ x, y, z, s = 1 }, i) => {
-    const c = palette[i % palette.length];
-    low.setColorAt(i, c);
-    top.setColorAt(i, c.clone().offsetHSL(0, 0.04, 0.06));
-    return {
-      x,
-      y,
-      z,
-      s,
-      rotY: i * 1.7,
-      phase: i * 0.9,
-      speed: 0.8 + (i % 3) * 0.25
-    };
-  });
+  const items = entries.map(({ x, y, z, s = 1 }, i) => {
+    const mat = leafMats[i % leafMats.length];
+    const tree = new THREE.Group();
+    tree.name = `Scene9Tree_${i}`;
 
-  if (low.instanceColor) low.instanceColor.needsUpdate = true;
-  if (top.instanceColor) top.instanceColor.needsUpdate = true;
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    const low = new THREE.Mesh(lowGeo, mat);
+    const top = new THREE.Mesh(topGeo, mat);
 
-  const dummy = new THREE.Object3D();
-  function apply(t = 0) {
-    data.forEach((tr, i) => {
-      dummy.position.set(tr.x, tr.y, tr.z);
-      dummy.rotation.set(
-        Math.cos(t * tr.speed * 0.7 + tr.phase) * 0.015,
-        tr.rotY,
-        Math.sin(t * tr.speed + tr.phase) * 0.025
-      );
-      dummy.scale.setScalar(tr.s * scale);
-      dummy.updateMatrix();
-      trunk.setMatrixAt(i, dummy.matrix);
-      low.setMatrixAt(i, dummy.matrix);
-      top.setMatrixAt(i, dummy.matrix);
+    [trunk, low, top].forEach((m) => {
+      m.frustumCulled = false;
+      m.renderOrder = 6;
     });
-    trunk.instanceMatrix.needsUpdate = true;
-    low.instanceMatrix.needsUpdate = true;
-    top.instanceMatrix.needsUpdate = true;
+
+    tree.add(trunk, low, top);
+    const rotY = i * 1.7;
+    const phase = i * 0.9;
+    const speed = 0.8 + (i % 3) * 0.25;
+    const finalScale = s * scale;
+
+    tree.position.set(x, y, z);
+    tree.rotation.y = rotY;
+    tree.scale.setScalar(finalScale);
+
+    root.add(tree);
+    return { node: tree, rotY, phase, speed, finalScale };
+  });
+
+  function apply(t = 0) {
+    for (const item of items) {
+      item.node.rotation.set(
+        Math.cos(t * item.speed * 0.7 + item.phase) * 0.015,
+        item.rotY,
+        Math.sin(t * item.speed + item.phase) * 0.025
+      );
+    }
   }
 
-  apply(0);
+  function dispose() {
+    trunkGeo.dispose();
+    lowGeo.dispose();
+    topGeo.dispose();
+    trunkMat.dispose();
+    leafMats.forEach((m) => m.dispose());
+  }
 
-  const treeGroup = new THREE.Group();
-  treeGroup.name = 'Scene9Trees';
-  treeGroup.add(trunk, low, top);
-
-  return {
-    group: treeGroup,
-    apply,
-    dispose() {
-      trunkGeo.dispose();
-      lowGeo.dispose();
-      topGeo.dispose();
-      trunkMat.dispose();
-      leafMat.dispose();
-    }
-  };
+  return { group: root, apply, dispose };
 }
 
 export function setupScene9(options = {}) {
@@ -216,7 +205,7 @@ export function setupScene9(options = {}) {
     rainHeightOffset = 0.02,
     rainExtraHeight = 0.85,
     treeCount = 5,
-    treeScale = 1.2,
+    treeScale = 1.25,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -232,7 +221,9 @@ export function setupScene9(options = {}) {
   let mixer = null;
   let loopDistance = typeof maxTravelDistance === 'number' ? maxTravelDistance : 0.6;
   let surfaceY = groundY;
-  let treeSet = null;
+  let treeController = null;
+  let loadedModelRoot = null;
+  let needsPostTransformSync = false;
 
   const group = new THREE.Group();
   const contentRoot = new THREE.Group();
@@ -301,7 +292,7 @@ export function setupScene9(options = {}) {
     maxY: groundY + rainHeightOffset + 0.9
   };
 
-  /* ---------- Rain (Scene 8 LineSegments style, clamped to terrain) ---------- */
+  /* ---------- Rain ---------- */
   const rainHeads = new Float32Array(rainCount * 3);
   const rainSpeeds = new Float32Array(rainCount);
   const rainPositions = new Float32Array(rainCount * 6);
@@ -342,7 +333,7 @@ export function setupScene9(options = {}) {
   rainLines.renderOrder = 15;
   contentRoot.add(rainLines);
 
-  /* ---------- Ground Raycast Tree Placement with Guaranteed Fallback ---------- */
+  /* ---------- Ground Raycast Tree Placement ---------- */
   const groundRay = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
   const rayDown = new THREE.Vector3(0, -1, 0);
@@ -368,10 +359,10 @@ export function setupScene9(options = {}) {
   }
 
   function buildTreesForModel(root) {
-    if (treeSet) {
-      contentRoot.remove(treeSet.group);
-      treeSet.dispose();
-      treeSet = null;
+    if (treeController) {
+      contentRoot.remove(treeController.group);
+      treeController.dispose();
+      treeController = null;
     }
 
     contentRoot.updateMatrixWorld(true);
@@ -450,9 +441,9 @@ export function setupScene9(options = {}) {
 
     if (entries.length > 0) {
       const unitScale = Math.max(0.65, Math.min(w, d) / 1.05) * treeScale;
-      treeSet = createScene9TreeSet(entries, unitScale);
-      contentRoot.add(treeSet.group);
-      console.log('[Scene9] Trees placed:', entries.length, 'fallbackY:', fallbackY);
+      treeController = createScene9TreeGroup(entries, unitScale);
+      contentRoot.add(treeController.group);
+      console.log('[Scene9] Trees created:', entries.length, 'fallbackY:', fallbackY);
     }
   }
 
@@ -645,10 +636,12 @@ export function setupScene9(options = {}) {
     (gltf) => {
       if (disposed) return;
 
+      loadedModelRoot = gltf.scene;
       contentRoot.add(gltf.scene);
       group.updateMatrixWorld(true);
       collectTargets(gltf.scene);
       fitBoundsAndTravelLimit(gltf.scene);
+      needsPostTransformSync = true;
 
       runActions.length = 0;
       idleActions.length = 0;
@@ -729,12 +722,17 @@ export function setupScene9(options = {}) {
     const dt = Math.min(Math.max(elapsedTime - lastTime, 0), 0.05);
     lastTime = elapsedTime;
 
+    if (needsPostTransformSync && loadedModelRoot) {
+      needsPostTransformSync = false;
+      fitBoundsAndTravelLimit(loadedModelRoot);
+    }
+
     if (mixer) {
       mixer.update(dt);
     }
 
-    if (treeSet) {
-      treeSet.apply(elapsedTime);
+    if (treeController) {
+      treeController.apply(elapsedTime);
     }
 
     hintSprite.visible = hintVisible;
@@ -812,10 +810,10 @@ export function setupScene9(options = {}) {
       hintEl.parentNode.removeChild(hintEl);
     }
 
-    if (treeSet) {
-      contentRoot.remove(treeSet.group);
-      treeSet.dispose();
-      treeSet = null;
+    if (treeController) {
+      contentRoot.remove(treeController.group);
+      treeController.dispose();
+      treeController = null;
     }
 
     contentRoot.remove(hintSprite, rippleSprite);
