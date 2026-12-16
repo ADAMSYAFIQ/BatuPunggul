@@ -100,6 +100,338 @@ function createFlameTexture() {
   return tex;
 }
 
+function createRiverRippleTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 12; i++) {
+    const x = ((i + 0.5) / 12) * 256;
+    ctx.beginPath();
+    ctx.moveTo(x, 12);
+    ctx.lineTo(x, 244);
+    ctx.stroke();
+  }
+
+  const rings = [
+    { cx: 74, cy: 66, r: 22 },
+    { cx: 178, cy: 132, r: 28 },
+    { cx: 98, cy: 196, r: 20 }
+  ];
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 2.5;
+  rings.forEach(({ cx, cy, r }) => {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r * 0.75, r * 1.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 2);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function seededRandom(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
+  const {
+    seed = 6,
+    grassCount = 48,
+    pebbleCount = 24,
+    treeCount = 8,
+    sparkleCount = 28,
+    riverFlowSpeed = 0.35,
+    riverWidthRatio = 0.16,
+    avoidPoints = [],
+    clearanceRadius = 0.16
+  } = options;
+
+  targetHolder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(gltfRoot);
+  if (box.isEmpty()) {
+    return { update() {}, dispose() {} };
+  }
+
+  const min = targetHolder.worldToLocal(box.min.clone());
+  const max = targetHolder.worldToLocal(box.max.clone());
+
+  let topY = max.y;
+  let riverMinX = max.x - (max.x - min.x) * riverWidthRatio;
+  let riverMaxX = max.x;
+  let riverMinZ = min.z;
+  let riverMaxZ = max.z;
+  let foundRiverMesh = false;
+
+  gltfRoot.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const name = (obj.name || '').toLowerCase();
+    const mBox = new THREE.Box3().setFromObject(obj);
+    if (mBox.isEmpty()) return;
+    const mMin = targetHolder.worldToLocal(mBox.min.clone());
+    const mMax = targetHolder.worldToLocal(mBox.max.clone());
+
+    if (name.includes('river') || name.includes('water') || name.includes('stream')) {
+      foundRiverMesh = true;
+      riverMinX = mMin.x;
+      riverMaxX = mMax.x;
+      riverMinZ = mMin.z;
+      riverMaxZ = mMax.z;
+      topY = Math.max(topY, mMax.y);
+    }
+  });
+
+  const extrasGroup = new THREE.Group();
+  extrasGroup.name = 'Scene6DioramaExtras';
+  targetHolder.add(extrasGroup);
+
+  const disposables = [];
+  const rand = seededRandom(seed);
+
+  /* ---------- River Ripples + Sparkles ---------- */
+  const rWidth = Math.max(0.05, riverMaxX - riverMinX);
+  const rDepth = Math.max(0.1, riverMaxZ - riverMinZ);
+  const rCenterX = (riverMinX + riverMaxX) * 0.5;
+  const rCenterZ = (riverMinZ + riverMaxZ) * 0.5;
+
+  const rippleTex = createRiverRippleTexture();
+  const rippleGeo = new THREE.PlaneGeometry(rWidth * 0.92, rDepth * 0.94);
+  rippleGeo.rotateX(-Math.PI / 2);
+  const rippleMat = new THREE.MeshBasicMaterial({
+    map: rippleTex,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false
+  });
+  const ripplePlane = new THREE.Mesh(rippleGeo, rippleMat);
+  ripplePlane.position.set(rCenterX, topY + 0.004, rCenterZ);
+  ripplePlane.renderOrder = 4;
+  extrasGroup.add(ripplePlane);
+  disposables.push(rippleTex, rippleGeo, rippleMat);
+
+  const sparklePositions = new Float32Array(sparkleCount * 3);
+  const sparklePhases = new Float32Array(sparkleCount);
+  for (let i = 0; i < sparkleCount; i++) {
+    sparklePositions[i * 3] = riverMinX + 0.015 + rand() * Math.max(0.01, rWidth - 0.03);
+    sparklePositions[i * 3 + 1] = topY + 0.012 + rand() * 0.025;
+    sparklePositions[i * 3 + 2] = riverMinZ + rand() * rDepth;
+    sparklePhases[i] = rand() * Math.PI * 2;
+  }
+  const sparkleGeo = new THREE.BufferGeometry();
+  const sparkleAttr = new THREE.BufferAttribute(sparklePositions, 3);
+  sparkleGeo.setAttribute('position', sparkleAttr);
+  const sparkleMat = new THREE.PointsMaterial({
+    color: 0xe0f2fe,
+    size: 0.014,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const sparkles = new THREE.Points(sparkleGeo, sparkleMat);
+  sparkles.frustumCulled = false;
+  extrasGroup.add(sparkles);
+  disposables.push(sparkleGeo, sparkleMat);
+
+  /* ---------- Clearing Bounds & Clearance Helper ---------- */
+  const landMinX = min.x + 0.05;
+  const landMaxX = (foundRiverMesh ? riverMinX : riverMinX) - 0.04;
+  const landMinZ = min.z + 0.05;
+  const landMaxZ = max.z - 0.05;
+
+  function isValidLandSpot(x, z, extraClearance = 0) {
+    if (x < landMinX || x > landMaxX || z < landMinZ || z > landMaxZ) return false;
+    for (const pt of avoidPoints) {
+      if (Math.hypot(x - pt[0], z - pt[1]) < clearanceRadius + extraClearance) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  const dummy = new THREE.Object3D();
+
+  /* ---------- Instanced Grass Tufts ---------- */
+  const bladeGeo = new THREE.ConeGeometry(0.012, 0.036, 4);
+  bladeGeo.translate(0, 0.018, 0);
+  const grassMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.85,
+    flatShading: true
+  });
+  const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, grassCount);
+  grassMesh.frustumCulled = false;
+  const grassPalette = ['#4d9b47', '#63b352', '#3f873c'].map((hex) => new THREE.Color(hex));
+
+  const grassItems = [];
+  for (let i = 0; i < grassCount * 4 && grassItems.length < grassCount; i++) {
+    const x = landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
+    const z = landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
+    if (!isValidLandSpot(x, z, -0.05)) continue;
+
+    grassMesh.setColorAt(grassItems.length, grassPalette[grassItems.length % grassPalette.length]);
+    grassItems.push({
+      x,
+      z,
+      s: 0.75 + rand() * 0.7,
+      rotY: rand() * Math.PI * 2,
+      phase: rand() * Math.PI * 2
+    });
+  }
+  grassMesh.count = grassItems.length;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  extrasGroup.add(grassMesh);
+  disposables.push(bladeGeo, grassMat);
+
+  /* ---------- Instanced Pebbles ---------- */
+  const pebbleGeo = new THREE.DodecahedronGeometry(0.014, 0);
+  pebbleGeo.scale(1.25, 0.65, 1.0);
+  const pebbleMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.9,
+    flatShading: true
+  });
+  const pebbleMesh = new THREE.InstancedMesh(pebbleGeo, pebbleMat, pebbleCount);
+  pebbleMesh.frustumCulled = false;
+
+  let placedPebbles = 0;
+  for (let i = 0; i < pebbleCount * 4 && placedPebbles < pebbleCount; i++) {
+    const nearBank = i % 2 === 0;
+    const x = nearBank
+      ? riverMinX - 0.015 - rand() * 0.08
+      : landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
+    const z = landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
+    if (!isValidLandSpot(x, z, -0.06)) continue;
+
+    dummy.position.set(x, topY + 0.005, z);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.setScalar(0.65 + rand() * 0.85);
+    dummy.updateMatrix();
+    pebbleMesh.setMatrixAt(placedPebbles, dummy.matrix);
+    placedPebbles++;
+  }
+  pebbleMesh.count = placedPebbles;
+  pebbleMesh.instanceMatrix.needsUpdate = true;
+  extrasGroup.add(pebbleMesh);
+  disposables.push(pebbleGeo, pebbleMat);
+
+  /* ---------- Instanced Low-Poly Trees ---------- */
+  const trunkGeo = new THREE.CylinderGeometry(0.011, 0.016, 0.065, 6);
+  trunkGeo.translate(0, 0.0325, 0);
+  const crownGeo = new THREE.ConeGeometry(0.055, 0.12, 7);
+  crownGeo.translate(0, 0.115, 0);
+
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x6b4423,
+    roughness: 0.95,
+    flatShading: true
+  });
+  const crownMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.9,
+    flatShading: true
+  });
+
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+  const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
+  trunkInst.frustumCulled = false;
+  crownInst.frustumCulled = false;
+
+  const crownPalette = ['#2f6f3e', '#3b8248', '#275c34'].map((hex) => new THREE.Color(hex));
+  const treeItems = [];
+
+  for (let i = 0; i < treeCount * 6 && treeItems.length < treeCount; i++) {
+    const edgePick = i % 3;
+    const x =
+      edgePick === 0
+        ? landMinX + rand() * 0.14
+        : landMinX + rand() * Math.max(0.08, landMaxX - landMinX);
+    const z =
+      edgePick === 1
+        ? landMinZ + rand() * 0.14
+        : landMinZ + rand() * Math.max(0.08, landMaxZ - landMinZ);
+
+    if (!isValidLandSpot(x, z, 0.03)) continue;
+    if (treeItems.some((t) => Math.hypot(x - t.x, z - t.z) < 0.12)) continue;
+
+    crownInst.setColorAt(treeItems.length, crownPalette[treeItems.length % crownPalette.length]);
+    treeItems.push({
+      x,
+      z,
+      s: 0.8 + rand() * 0.45,
+      rotY: rand() * Math.PI * 2,
+      phase: rand() * Math.PI * 2
+    });
+  }
+
+  trunkInst.count = treeItems.length;
+  crownInst.count = treeItems.length;
+  if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+  extrasGroup.add(trunkInst, crownInst);
+  disposables.push(trunkGeo, crownGeo, trunkMat, crownMat);
+
+  function update(elapsedTime = 0, delta = 0.016) {
+    rippleTex.offset.y -= riverFlowSpeed * delta;
+
+    const sAttr = sparkleGeo.getAttribute('position');
+    for (let i = 0; i < sparkleCount; i++) {
+      const sx = sAttr.getX(i);
+      const sy = sAttr.getY(i);
+      let sz = sAttr.getZ(i) + riverFlowSpeed * 0.28 * delta;
+      if (sz > riverMaxZ) {
+        sz = riverMinZ;
+      }
+      const bob = Math.sin(elapsedTime * 3.2 + sparklePhases[i]) * 0.004;
+      sAttr.setXYZ(i, sx, sy + bob * delta * 10, sz);
+    }
+    sAttr.needsUpdate = true;
+
+    for (let i = 0; i < grassItems.length; i++) {
+      const g = grassItems[i];
+      dummy.position.set(g.x, topY, g.z);
+      dummy.rotation.set(0, g.rotY, Math.sin(elapsedTime * 2.4 + g.phase) * 0.08);
+      dummy.scale.setScalar(g.s);
+      dummy.updateMatrix();
+      grassMesh.setMatrixAt(i, dummy.matrix);
+    }
+    if (grassItems.length > 0) grassMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < treeItems.length; i++) {
+      const tr = treeItems[i];
+      dummy.position.set(tr.x, topY, tr.z);
+      dummy.rotation.set(0, tr.rotY, Math.sin(elapsedTime * 1.1 + tr.phase) * 0.025);
+      dummy.scale.setScalar(tr.s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+      crownInst.setMatrixAt(i, dummy.matrix);
+    }
+    if (treeItems.length > 0) {
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  function dispose() {
+    disposables.forEach((d) => d && d.dispose && d.dispose());
+    targetHolder.remove(extrasGroup);
+  }
+
+  return { update, dispose };
+}
+
 function loadSoundFile(url, { volume = 0.85, loop = false, preload = 'auto' } = {}) {
   if (!url) return null;
   const audio = new Audio(encodeURI(url));
@@ -155,6 +487,7 @@ export function setupScene6(options = {}) {
     riverAudioPath = './assets/audio/river.mp3',
     riverVolume = 0.35,
     riverAutoPlay = true,
+    dioramaExtrasOptions = {},
     actionDuration = 4.0,
     initialLang = 'murut',
     showHint = true,
@@ -170,6 +503,8 @@ export function setupScene6(options = {}) {
   const group = new THREE.Group();
   const sceneHolder = new THREE.Group();
   group.add(sceneHolder);
+
+  let dioramaExtras = null;
 
   let mixer = null;
   const villagerIdleActions = [];
@@ -788,6 +1123,20 @@ export function setupScene6(options = {}) {
     console.log('[Scene6] Villager kid roots found:', villagerRoots.map((r) => r.name));
   }
 
+  function collectAvoidPoints() {
+    const pts = [];
+    const allRoots = [...chickenRoots, ...dogRoots, ...magunRoots, ...villagerRoots];
+    allRoots.forEach((r) => {
+      const p = sceneHolder.worldToLocal(r.getWorldPosition(new THREE.Vector3()));
+      pts.push([p.x, p.z]);
+    });
+    if (woodMeshes.length > 0 && !woodBox.isEmpty()) {
+      const wc = sceneHolder.worldToLocal(woodBox.getCenter(new THREE.Vector3()));
+      pts.push([wc.x, wc.z]);
+    }
+    return pts;
+  }
+
   const audioFiles = {
     murut: encodeURI('./assets/audio/murut/AR page 6 murut.mpeg'),
     bm: encodeURI('./assets/audio/malay/AR page 6 malay.mp3'),
@@ -840,6 +1189,17 @@ export function setupScene6(options = {}) {
       setupAnimations(gltf.scene, gltf.animations || []);
       syncCharacterHomeTransforms();
       updateAnchorsFromModels();
+
+      if (dioramaExtras) {
+        dioramaExtras.dispose();
+        dioramaExtras = null;
+      }
+      dioramaExtras = attachScene6DioramaExtras(sceneHolder, gltf.scene, {
+        seed: 6,
+        avoidPoints: collectAvoidPoints(),
+        clearanceRadius: Math.max(0.16, circleRadius * 0.85),
+        ...dioramaExtrasOptions
+      });
 
       isActionActive = false;
       syncCalloutVisibility();
@@ -961,6 +1321,10 @@ export function setupScene6(options = {}) {
       mixer.update(delta);
     }
 
+    if (dioramaExtras) {
+      dioramaExtras.update(elapsedTime, delta);
+    }
+
     hintRingSprite.visible = circleHintVisible && !isActionActive;
     if (hintRingSprite.visible) {
       const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3);
@@ -1062,6 +1426,11 @@ export function setupScene6(options = {}) {
     if (disposed) return;
     disposed = true;
     stopAllAudio();
+
+    if (dioramaExtras) {
+      dioramaExtras.dispose();
+      dioramaExtras = null;
+    }
 
     if (hintEl && hintEl.parentNode) {
       hintEl.parentNode.removeChild(hintEl);
