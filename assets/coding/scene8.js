@@ -23,6 +23,22 @@ function createRingTexture() {
   return texture;
 }
 
+function loadSoundFile(url, { volume = 0.25, loop = false, preload = 'auto', onError = null } = {}) {
+  if (!url) return null;
+  const audio = new Audio(encodeURI(url));
+  audio.volume = volume;
+  audio.loop = loop;
+  audio.preload = preload;
+  audio.addEventListener('error', () => {
+    if (typeof onError === 'function') {
+      onError(audio);
+    } else {
+      console.warn('Could not load audio file:', audio.src);
+    }
+  });
+  return audio;
+}
+
 // Text of the "tap here" message. Murut is left for you to add (until then BM is shown):
 // setupScene8({ hintText: { murut: '...' } })
 const DEFAULT_HINT_TEXT = {
@@ -124,11 +140,14 @@ export function setupScene8(options = {}) {
     initialLang = 'murut',
     thunderAudioPath = './assets/audio/thunder.mp3',
     thunderVolume = 0.8,
+    riverAudioPath = './assets/audio/cursed_river.mp3',
+    riverVolume = 0.28,
+    duckFactor = 0.4,
     rainCount = 600,
-    treeCount = 14,
+    treeCount = 16,
     treePositions = null,
-    treeEdgeMargin = 0.08,
-    treeClearance = 0.1,
+    treeEdgeMargin = 0.06,
+    treeClearance = 0.14,
     treeSeed = 7,
     treeBaseY = 0.3,
     treeScale = 1,
@@ -325,7 +344,7 @@ export function setupScene8(options = {}) {
   let hintBoxShown = false;
   let hintBoxLang = '';
 
- function ensureHintBox() {
+  function ensureHintBox() {
     if (!showHintMessage || typeof document === 'undefined') return null;
     if (hintBox) return hintBox;
     const host =
@@ -359,6 +378,7 @@ export function setupScene8(options = {}) {
     host.appendChild(hintBox);
     return hintBox;
   }
+
   function renderHint() {
     const box = ensureHintBox();
     if (!box) return;
@@ -387,13 +407,12 @@ export function setupScene8(options = {}) {
     renderHint();
   }
 
-  /* ---------- Trees (placed along the edge of the plane) ---------- */
+  /* ---------- Trees (Scene 1 style organic riverbank clusters) ---------- */
 
   let treeSet = null;
 
   const groundRay = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
-  const rayDown = new THREE.Vector3(0, -1, 0);
 
   const pixelCanvas = document.createElement('canvas');
   pixelCanvas.width = 1;
@@ -401,7 +420,7 @@ export function setupScene8(options = {}) {
   const pixelCtx = pixelCanvas.getContext('2d', { willReadFrequently: true });
 
   function defaultRiverColor(r, g, b) {
-    const blue = b > r + 30 && b >= g - 5;
+    const blue = b > r + 25 && b >= g - 5;
     const red = r > 90 && r > g * 1.6 && r > b * 1.4;
     return blue || red;
   }
@@ -410,7 +429,7 @@ export function setupScene8(options = {}) {
   function isWaterHit(hit) {
     const obj = hit.object;
     const name = (obj.name || '').toLowerCase();
-    if (name.includes('river') || name.includes('water')) return true;
+    if (name.includes('river') || name.includes('water') || name.includes('sungai')) return true;
 
     let mat = obj.material;
     if (Array.isArray(mat)) mat = mat[0];
@@ -472,7 +491,7 @@ export function setupScene8(options = {}) {
     children.forEach((obj) => {
       const name = (obj.name || '').toLowerCase();
       if (name.includes('sky') || name.includes('cloud')) return;
-      if (name.includes('river') || name.includes('water')) {
+      if (name.includes('river') || name.includes('water') || name.includes('sungai')) {
         waterObjs.push(obj);
         return;
       }
@@ -496,6 +515,8 @@ export function setupScene8(options = {}) {
   function buildTrees(parts) {
     if (disposed || treeSet) return;
 
+    world.updateMatrixWorld(true);
+
     const ground = parts.ground;
     const gl = parts.groundLocal;
     const waterObjs = parts.waterObjs;
@@ -505,33 +526,22 @@ export function setupScene8(options = {}) {
 
     const rects = parts.obstacles.map((o) => o.local);
     const topY = gl.maxY + 1;
+    const localDown = new THREE.Vector3(0, -1, 0).transformDirection(world.matrixWorld).normalize();
+    const riverHalfWidth = Math.max(0.12, w * 0.14);
 
-    function castAt(x, z) {
+    function groundHit(x, z) {
       rayOrigin.set(x, topY, z);
       world.localToWorld(rayOrigin);
-      groundRay.set(rayOrigin, rayDown);
+      groundRay.set(rayOrigin, localDown);
       const hit = groundRay.intersectObject(ground, true)[0];
       const onWater = waterObjs.length > 0 && groundRay.intersectObjects(waterObjs, true).length > 0;
       return { hit, onWater };
     }
 
-    const heights = [];
-    for (let i = 0; i < 12; i++) {
-      for (let j = 0; j < 12; j++) {
-        const c = castAt(
-          gl.minX + (w * (i + 0.5)) / 12,
-          gl.minZ + (d * (j + 0.5)) / 12
-        );
-        if (c.hit && !c.onWater) heights.push(world.worldToLocal(c.hit.point.clone()).y);
-      }
-    }
-    heights.sort((a, b) => a - b);
-    const groundRef = heights.length ? heights[Math.floor(heights.length / 2)] : treeBaseY;
-    const dip = 0.011 * Math.max(w, d);
-
-    function isBad(c) {
+    function isOnRiver(x, z, c) {
+      if (Math.abs(x) < riverHalfWidth) return true;
       if (!c.hit || c.onWater || isWaterHit(c.hit)) return true;
-      return world.worldToLocal(c.hit.point.clone()).y < groundRef - dip;
+      return false;
     }
 
     function spotHeight(x, z) {
@@ -545,14 +555,19 @@ export function setupScene8(options = {}) {
           return null;
         }
       }
-      const centre = castAt(x, z);
-      if (isBad(centre)) return null;
 
-      const radius = 0.06 * treeScale;
+      const centre = groundHit(x, z);
+      if (isOnRiver(x, z, centre)) return null;
+
+      const radius = 0.05 * treeScale;
       for (let k = 0; k < 8; k++) {
         const a = (k * Math.PI) / 4;
-        if (isBad(castAt(x + Math.cos(a) * radius, z + Math.sin(a) * radius))) return null;
+        const nx = x + Math.cos(a) * radius;
+        const nz = z + Math.sin(a) * radius;
+        const c = groundHit(nx, nz);
+        if (isOnRiver(nx, nz, c)) return null;
       }
+
       return world.worldToLocal(centre.hit.point.clone()).y;
     }
 
@@ -561,7 +576,7 @@ export function setupScene8(options = {}) {
 
     if (Array.isArray(treePositions)) {
       treePositions.forEach(([x, z, s = 1]) => {
-        const c = castAt(x, z);
+        const c = groundHit(x, z);
         const y = c.hit ? world.worldToLocal(c.hit.point.clone()).y : treeBaseY;
         spots.push({ x, z, s, y });
       });
@@ -571,35 +586,40 @@ export function setupScene8(options = {}) {
       const x1 = gl.maxX - inset;
       const z0 = gl.minZ + inset;
       const z1 = gl.maxZ - inset;
-      const rw = x1 - x0;
-      const rd = z1 - z0;
-      const perimeter = 2 * (rw + rd);
-      const spacing = perimeter / treeCount;
 
-      const ringPoint = (dist) => {
-        const t = ((dist % perimeter) + perimeter) % perimeter;
-        if (t < rw) return [x0 + t, z0];
-        if (t < rw + rd) return [x1, z0 + (t - rw)];
-        if (t < 2 * rw + rd) return [x1 - (t - rw - rd), z1];
-        return [x0, z1 - (t - 2 * rw - rd)];
-      };
+      // Build organic clusters on left & right banks (same as Scene 1)
+      const clusterCount = 5;
+      const anchors = [];
+      for (let c = 0; c < clusterCount; c++) {
+        const side = c % 2 === 0 ? -1 : 1;
+        const ax = side < 0
+          ? x0 + rand() * Math.max(0.05, -riverHalfWidth - x0)
+          : riverHalfWidth + rand() * Math.max(0.05, x1 - riverHalfWidth);
+        const az = z0 + rand() * (z1 - z0);
+        anchors.push([ax, az]);
+      }
 
-      const offsets = [0, 0.35, -0.35, 0.7, -0.7];
-      for (let i = 0; i < treeCount; i++) {
-        const s = 0.8 + rand() * 0.45;
-        for (const o of offsets) {
-          const [x, z] = ringPoint((i + 0.5) * spacing + o * spacing);
-          const y = spotHeight(x, z);
-          if (y === null) continue;
-          if (spots.some((k) => Math.hypot(x - k.x, z - k.z) < spacing * 0.5)) continue;
-          spots.push({ x, z, s, y });
-          break;
-        }
+      const maxAttempts = Math.max(250, treeCount * 40);
+      for (let attempt = 0; attempt < maxAttempts && spots.length < treeCount; attempt++) {
+        const [ax, az] = anchors[attempt % anchors.length];
+        const angle = rand() * Math.PI * 2;
+        const dist = 0.03 + rand() * 0.22;
+        const x = ax + Math.cos(angle) * dist;
+        const z = az + Math.sin(angle) * dist;
+
+        if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+        if (spots.some((sp) => Math.hypot(x - sp.x, z - sp.z) < 0.09)) continue;
+
+        const y = spotHeight(x, z);
+        if (y === null) continue;
+
+        const s = 0.75 + rand() * 0.5;
+        spots.push({ x, z, s, y });
       }
     }
 
     if (!spots.length) {
-      console.info('No suitable tree spots found on the edge of the plane.');
+      console.info('No suitable tree spots found on the edge of the diorama.');
       return;
     }
 
@@ -649,7 +669,52 @@ export function setupScene8(options = {}) {
     boltGeo.attributes.position.needsUpdate = true;
   }
 
-  /* ---------- 6. Thunder sound ---------- */
+  /* ---------- 6. Thunder & cursed river ambient sound ---------- */
+
+  let backgroundMuted = false;
+
+  const riverAudio = loadSoundFile(riverAudioPath, {
+    volume: riverVolume,
+    loop: true,
+    onError: (el) => {
+      if (!disposed) console.warn('Could not load cursed river audio:', el.src);
+    }
+  });
+
+  function startAmbientRiver() {
+    if (backgroundMuted || !riverAudio || disposed) return;
+    if (riverAudio.paused) {
+      riverAudio.play().catch(() => {});
+    }
+  }
+
+  startAmbientRiver();
+
+  function ensureBackgroundSound() {
+    startAmbientRiver();
+  }
+
+  function setBackgroundMuted(muted) {
+    backgroundMuted = muted;
+    if (!riverAudio) return;
+    if (muted) {
+      riverAudio.pause();
+    } else {
+      startAmbientRiver();
+    }
+  }
+
+  function stopBackgroundSound() {
+    backgroundMuted = true;
+    if (!riverAudio) return;
+    riverAudio.pause();
+    riverAudio.currentTime = 0;
+  }
+
+  function duckAmbient(on) {
+    if (!riverAudio) return;
+    riverAudio.volume = on ? riverVolume * duckFactor : riverVolume;
+  }
 
   let audioCtx = null;
   let thunderFileData = null;
@@ -766,6 +831,7 @@ export function setupScene8(options = {}) {
 
   function triggerThunderstorm() {
     if (disposed) return;
+    ensureBackgroundSound();
     markInteracted();
     const now = performance.now();
     const flashAllowed = now - lastFlashMs > flashCooldownMs;
@@ -804,17 +870,28 @@ export function setupScene8(options = {}) {
     }
   }
 
-  narrationAudio.addEventListener('play', () => notifyAudioState('playing'));
-  narrationAudio.addEventListener('pause', () => notifyAudioState('paused'));
-  narrationAudio.addEventListener('ended', () => notifyAudioState('ended'));
+  narrationAudio.addEventListener('play', () => {
+    duckAmbient(true);
+    notifyAudioState('playing');
+  });
+  narrationAudio.addEventListener('pause', () => {
+    duckAmbient(false);
+    notifyAudioState('paused');
+  });
+  narrationAudio.addEventListener('ended', () => {
+    duckAmbient(false);
+    notifyAudioState('ended');
+  });
   narrationAudio.addEventListener('error', () => {
     if (disposed) return;
+    duckAmbient(false);
     console.warn('Could not load narration audio:', narrationAudio.src);
-    notifyAudioState('error');
+    notifyState('error');
   });
 
   function setLanguage(lang, autoPlay = true) {
     if (!audioFiles[lang]) return;
+    ensureBackgroundSound();
     const wasPlaying = !narrationAudio.paused;
     currentLang = lang;
     renderHint();
@@ -831,6 +908,7 @@ export function setupScene8(options = {}) {
   }
 
   function playNarration() {
+    ensureBackgroundSound();
     if (!narrationAudio.src) {
       narrationAudio.src = audioFiles[currentLang];
     }
@@ -851,6 +929,7 @@ export function setupScene8(options = {}) {
 
   function stopAllAudio() {
     stopNarration();
+    stopBackgroundSound();
     setHintVisible(false);
   }
 
@@ -970,6 +1049,8 @@ export function setupScene8(options = {}) {
     if (disposed) return;
     disposed = true;
 
+    stopBackgroundSound();
+
     if (hintBox) {
       hintBox.remove();
       hintBox = null;
@@ -1010,6 +1091,8 @@ export function setupScene8(options = {}) {
     dispose,
     setHintVisible,
     stopAllAudio,
+    setBackgroundMuted,
+    ensureBackgroundSound,
     audioController: {
       setLanguage,
       playNarration,
