@@ -509,8 +509,8 @@ function normalizeName(str) {
 }
 
 const DEFAULT_HINT_TEXT = {
-  murut: 'Ketuk ayam untuk melihat ia berlari & ketawa!',
-  bm: 'Ketuk ayam untuk melihat ia berlari & ketawa!',
+  murut: 'Klik ayam untuk melihat ia berlari & ketawa!',
+  bm: 'Klik ayam untuk melihat ia berlari & ketawa!',
   eng: 'Tap the chicken to see it run & trigger laughter!'
 };
 
