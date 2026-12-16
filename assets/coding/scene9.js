@@ -79,27 +79,25 @@ function createTapHintUI(hintStyle = {}) {
   return hint;
 }
 
-// Instanced low-poly trees adapted from Scene 8
+// Instanced low-poly trees adapted from Scene 8 (AR-friendly materials)
 function createScene9TreeSet(entries, scale = 1) {
-  const trunkGeo = new THREE.CylinderGeometry(0.014, 0.022, 0.09, 6);
-  trunkGeo.translate(0, 0.045, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.015, 0.024, 0.095, 6);
+  trunkGeo.translate(0, 0.0475, 0);
 
-  const lowGeo = new THREE.ConeGeometry(0.085, 0.14, 7);
-  lowGeo.translate(0, 0.145, 0);
+  const lowGeo = new THREE.ConeGeometry(0.105, 0.145, 7);
+  lowGeo.translate(0, 0.15, 0);
 
-  const topGeo = new THREE.ConeGeometry(0.062, 0.115, 7);
-  topGeo.translate(0, 0.22, 0);
+  const topGeo = new THREE.ConeGeometry(0.078, 0.12, 7);
+  topGeo.translate(0, 0.225, 0);
 
-  const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x5c3f27,
-    roughness: 1,
-    flatShading: true
+  const trunkMat = new THREE.MeshLambertMaterial({
+    color: 0x6b4423,
+    side: THREE.DoubleSide
   });
 
-  const leafMat = new THREE.MeshStandardMaterial({
+  const leafMat = new THREE.MeshLambertMaterial({
     color: 0xffffff,
-    roughness: 0.92,
-    flatShading: true
+    side: THREE.DoubleSide
   });
 
   const count = entries.length;
@@ -108,13 +106,14 @@ function createScene9TreeSet(entries, scale = 1) {
   const top = new THREE.InstancedMesh(topGeo, leafMat, count);
   [trunk, low, top].forEach((m) => {
     m.frustumCulled = false;
+    m.renderOrder = 5;
   });
 
-  const palette = ['#2f6b42', '#3a7d4e', '#285c38', '#458c59'].map((c) => new THREE.Color(c));
+  const palette = ['#388e54', '#43a047', '#2e7d32', '#66bb6a'].map((c) => new THREE.Color(c));
   const data = entries.map(({ x, y, z, s = 1 }, i) => {
     const c = palette[i % palette.length];
     low.setColorAt(i, c);
-    top.setColorAt(i, c.clone().offsetHSL(0, 0, 0.05));
+    top.setColorAt(i, c.clone().offsetHSL(0, 0.04, 0.06));
     return {
       x,
       y,
@@ -216,8 +215,8 @@ export function setupScene9(options = {}) {
     rainCount = 260,
     rainHeightOffset = 0.02,
     rainExtraHeight = 0.85,
-    treeCount = 10,
-    treeScale = 1.15,
+    treeCount = 5,
+    treeScale = 1.2,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -343,7 +342,7 @@ export function setupScene9(options = {}) {
   rainLines.renderOrder = 15;
   contentRoot.add(rainLines);
 
-  /* ---------- Ground Raycast Tree Placement (Scene 8 style) ---------- */
+  /* ---------- Ground Raycast Tree Placement with Guaranteed Fallback ---------- */
   const groundRay = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
   const rayDown = new THREE.Vector3(0, -1, 0);
@@ -393,7 +392,7 @@ export function setupScene9(options = {}) {
     });
     const rayTargets = groundCandidates.length > 0 ? groundCandidates : [root];
 
-    const topY = max.y + 1;
+    const topY = max.y + 5;
     function castGroundY(x, z) {
       rayOrigin.set(x, topY, z);
       contentRoot.localToWorld(rayOrigin);
@@ -403,8 +402,8 @@ export function setupScene9(options = {}) {
       return contentRoot.worldToLocal(hits[0].point.clone()).y;
     }
 
-    const insetX = w * 0.12;
-    const insetZ = d * 0.12;
+    const insetX = w * 0.14;
+    const insetZ = d * 0.14;
     const x0 = min.x + insetX;
     const x1 = max.x - insetX;
     const z0 = min.z + insetZ;
@@ -412,7 +411,8 @@ export function setupScene9(options = {}) {
     const rw = Math.max(0.05, x1 - x0);
     const rd = Math.max(0.05, z1 - z0);
     const perimeter = 2 * (rw + rd);
-    const spacing = perimeter / Math.max(1, treeCount);
+    const count = Math.max(1, treeCount);
+    const spacing = perimeter / count;
 
     const ringPoint = (dist) => {
       const t = ((dist % perimeter) + perimeter) % perimeter;
@@ -422,24 +422,37 @@ export function setupScene9(options = {}) {
       return [x0, z1 - (t - 2 * rw - rd)];
     };
 
-    const entries = [];
-    for (let i = 0; i < treeCount; i++) {
+    const rawPoints = [];
+    const hitHeights = [];
+    for (let i = 0; i < count; i++) {
       const [px, pz] = ringPoint((i + 0.5) * spacing);
       const hitY = castGroundY(px, pz);
-      if (typeof hitY === 'number') {
-        entries.push({
-          x: px,
-          y: hitY + 0.002,
-          z: pz,
-          s: 0.85 + ((i * 7) % 5) * 0.08
-        });
-      }
+      if (typeof hitY === 'number') hitHeights.push(hitY);
+      rawPoints.push({
+        x: px,
+        z: pz,
+        hitY,
+        s: 0.9 + ((i * 7) % 4) * 0.08
+      });
     }
 
+    const fallbackY =
+      hitHeights.length > 0
+        ? hitHeights.reduce((a, b) => a + b, 0) / hitHeights.length
+        : Math.max(min.y, groundY);
+
+    const entries = rawPoints.map((pt) => ({
+      x: pt.x,
+      y: (typeof pt.hitY === 'number' ? pt.hitY : fallbackY) + 0.002,
+      z: pt.z,
+      s: pt.s
+    }));
+
     if (entries.length > 0) {
-      const unitScale = Math.max(0.6, Math.min(w, d) / 1.1) * treeScale;
+      const unitScale = Math.max(0.65, Math.min(w, d) / 1.05) * treeScale;
       treeSet = createScene9TreeSet(entries, unitScale);
       contentRoot.add(treeSet.group);
+      console.log('[Scene9] Trees placed:', entries.length, 'fallbackY:', fallbackY);
     }
   }
 
