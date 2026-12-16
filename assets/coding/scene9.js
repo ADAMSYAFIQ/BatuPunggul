@@ -79,80 +79,96 @@ function createTapHintUI(hintStyle = {}) {
   return hint;
 }
 
-function createScene9TreeGroup(entries, scale = 1) {
-  const trunkGeo = new THREE.CylinderGeometry(0.018, 0.028, 0.11, 6);
-  trunkGeo.translate(0, 0.055, 0);
+// Build 5 low-poly trees at explicit coordinates around the ground plane
+function buildDirectTrees(parent, groundTopY = 0, scale = 0.22) {
+  const existing = parent.getObjectByName('Scene9Trees');
+  if (existing) {
+    parent.remove(existing);
+  }
 
-  const lowGeo = new THREE.ConeGeometry(0.125, 0.17, 7);
-  lowGeo.translate(0, 0.175, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.08, 0.12, 0.45, 6);
+  trunkGeo.translate(0, 0.225, 0);
 
-  const topGeo = new THREE.ConeGeometry(0.095, 0.14, 7);
-  topGeo.translate(0, 0.26, 0);
+  const lowGeo = new THREE.ConeGeometry(0.55, 0.75, 7);
+  lowGeo.translate(0, 0.75, 0);
+
+  const topGeo = new THREE.ConeGeometry(0.4, 0.6, 7);
+  topGeo.translate(0, 1.12, 0);
 
   const trunkMat = new THREE.MeshBasicMaterial({
     color: 0x6b4423,
     side: THREE.DoubleSide
   });
 
-  const leafColors = [0x388e54, 0x43a047, 0x2e7d32, 0x66bb6a];
-  const leafMats = leafColors.map(
-    (hex) =>
-      new THREE.MeshBasicMaterial({
-        color: hex,
-        side: THREE.DoubleSide
-      })
-  );
+  const colors = [0x2e7d32, 0x388e54, 0x43a047, 0x4caf50, 0x2e7d32];
+  const coords = [
+    [-1.4, -1.2, 1.0],
+    [1.4, -1.2, 1.1],
+    [-1.4, 1.2, 0.95],
+    [1.4, 1.2, 1.05],
+    [0.0, -1.45, 1.15]
+  ];
 
-  const root = new THREE.Group();
-  root.name = 'Scene9Trees';
+  const treeGroup = new THREE.Group();
+  treeGroup.name = 'Scene9Trees';
 
-  const items = entries.map(({ x, y, z, s = 1 }, i) => {
-    const mat = leafMats[i % leafMats.length];
-    const tree = new THREE.Group();
-    tree.name = `Scene9Tree_${i}`;
-
-    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-    const low = new THREE.Mesh(lowGeo, mat);
-    const top = new THREE.Mesh(topGeo, mat);
-
-    [trunk, low, top].forEach((m) => {
-      m.frustumCulled = false;
-      m.renderOrder = 6;
+  const animatedTrees = [];
+  coords.forEach(([x, z, s], i) => {
+    const leafMat = new THREE.MeshBasicMaterial({
+      color: colors[i % colors.length],
+      side: THREE.DoubleSide
     });
 
-    tree.add(trunk, low, top);
-    const rotY = i * 1.7;
-    const phase = i * 0.9;
-    const speed = 0.8 + (i % 3) * 0.25;
-    const finalScale = s * scale;
+    const single = new THREE.Group();
+    single.name = `Scene9Tree_${i}`;
 
-    tree.position.set(x, y, z);
-    tree.rotation.y = rotY;
-    tree.scale.setScalar(finalScale);
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    const low = new THREE.Mesh(lowGeo, leafMat);
+    const top = new THREE.Mesh(topGeo, leafMat);
+    [trunk, low, top].forEach((m) => {
+      m.frustumCulled = false;
+      m.renderOrder = 8;
+    });
 
-    root.add(tree);
-    return { node: tree, rotY, phase, speed, finalScale };
+    single.add(trunk, low, top);
+    single.position.set(x, groundTopY, z);
+    single.rotation.y = i * 1.3;
+    single.scale.setScalar(s * scale);
+
+    treeGroup.add(single);
+    animatedTrees.push({
+      node: single,
+      rotY: i * 1.3,
+      phase: i * 0.9,
+      speed: 0.8 + (i % 3) * 0.25
+    });
   });
 
-  function apply(t = 0) {
-    for (const item of items) {
-      item.node.rotation.set(
-        Math.cos(t * item.speed * 0.7 + item.phase) * 0.015,
-        item.rotY,
-        Math.sin(t * item.speed + item.phase) * 0.025
-      );
+  parent.add(treeGroup);
+
+  return {
+    group: treeGroup,
+    apply(t = 0) {
+      for (const item of animatedTrees) {
+        item.node.rotation.set(
+          Math.cos(t * item.speed * 0.7 + item.phase) * 0.015,
+          item.rotY,
+          Math.sin(t * item.speed + item.phase) * 0.025
+        );
+      }
+    },
+    dispose() {
+      trunkGeo.dispose();
+      lowGeo.dispose();
+      topGeo.dispose();
+      trunkMat.dispose();
+      treeGroup.traverse((obj) => {
+        if (obj.isMesh && obj.material && obj.material !== trunkMat) {
+          obj.material.dispose();
+        }
+      });
     }
-  }
-
-  function dispose() {
-    trunkGeo.dispose();
-    lowGeo.dispose();
-    topGeo.dispose();
-    trunkMat.dispose();
-    leafMats.forEach((m) => m.dispose());
-  }
-
-  return { group: root, apply, dispose };
+  };
 }
 
 export function setupScene9(options = {}) {
@@ -203,8 +219,6 @@ export function setupScene9(options = {}) {
     rainCount = 260,
     rainHeightOffset = 0.02,
     rainExtraHeight = 0.85,
-    treeCount = 5,
-    treeScale = 2.2,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -220,13 +234,13 @@ export function setupScene9(options = {}) {
   let mixer = null;
   let loopDistance = typeof maxTravelDistance === 'number' ? maxTravelDistance : 0.6;
   let surfaceY = groundY;
-  let treeController = null;
-  let loadedModelRoot = null;
-  let needsPostTransformSync = false;
 
   const group = new THREE.Group();
   const contentRoot = new THREE.Group();
   group.add(contentRoot);
+
+  // Create trees right away on contentRoot so they are always present in AR & 3D
+  let treeController = buildDirectTrees(contentRoot, groundY, 0.22);
 
   const hintEl = createTapHintUI(hintStyle);
 
@@ -332,119 +346,6 @@ export function setupScene9(options = {}) {
   rainLines.renderOrder = 15;
   contentRoot.add(rainLines);
 
-  /* ---------- Ground Raycast Tree Placement ---------- */
-  const groundRay = new THREE.Raycaster();
-  const rayOrigin = new THREE.Vector3();
-  const rayDown = new THREE.Vector3(0, -1, 0);
-
-  function isCharacterMesh(obj) {
-    let cur = obj;
-    while (cur) {
-      const name = (cur.name || '').toLowerCase();
-      if (
-        name.includes('char') ||
-        name.includes('person') ||
-        name.includes('man') ||
-        name.includes('woman') ||
-        name.includes('human') ||
-        name.includes('armature') ||
-        dogChickenKeywords.some((k) => name.includes(k))
-      ) {
-        return true;
-      }
-      cur = cur.parent;
-    }
-    return false;
-  }
-
-  function buildTreesForModel(root) {
-    if (treeController) {
-      contentRoot.remove(treeController.group);
-      treeController.dispose();
-      treeController = null;
-    }
-
-    contentRoot.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(root);
-    if (box.isEmpty()) return;
-
-    const min = contentRoot.worldToLocal(box.min.clone());
-    const max = contentRoot.worldToLocal(box.max.clone());
-    const w = max.x - min.x;
-    const d = max.z - min.z;
-    if (!(w > 0) || !(d > 0)) return;
-
-    const groundCandidates = [];
-    root.traverse((obj) => {
-      if (obj.isMesh && !isCharacterMesh(obj)) {
-        groundCandidates.push(obj);
-      }
-    });
-    const rayTargets = groundCandidates.length > 0 ? groundCandidates : [root];
-
-    const topY = max.y + 5;
-    function castGroundY(x, z) {
-      rayOrigin.set(x, topY, z);
-      contentRoot.localToWorld(rayOrigin);
-      groundRay.set(rayOrigin, rayDown);
-      const hits = groundRay.intersectObjects(rayTargets, true);
-      if (!hits.length) return null;
-      return contentRoot.worldToLocal(hits[0].point.clone()).y;
-    }
-
-    const insetX = w * 0.14;
-    const insetZ = d * 0.14;
-    const x0 = min.x + insetX;
-    const x1 = max.x - insetX;
-    const z0 = min.z + insetZ;
-    const z1 = max.z - insetZ;
-    const rw = Math.max(0.05, x1 - x0);
-    const rd = Math.max(0.05, z1 - z0);
-    const perimeter = 2 * (rw + rd);
-    const count = Math.max(1, treeCount);
-    const spacing = perimeter / count;
-
-    const ringPoint = (dist) => {
-      const t = ((dist % perimeter) + perimeter) % perimeter;
-      if (t < rw) return [x0 + t, z0];
-      if (t < rw + rd) return [x1, z0 + (t - rw)];
-      if (t < 2 * rw + rd) return [x1 - (t - rw - rd), z1];
-      return [x0, z1 - (t - 2 * rw - rd)];
-    };
-
-    const rawPoints = [];
-    const hitHeights = [];
-    for (let i = 0; i < count; i++) {
-      const [px, pz] = ringPoint((i + 0.5) * spacing);
-      const hitY = castGroundY(px, pz);
-      if (typeof hitY === 'number') hitHeights.push(hitY);
-      rawPoints.push({
-        x: px,
-        z: pz,
-        hitY,
-        s: 0.9 + ((i * 7) % 4) * 0.08
-      });
-    }
-
-    const fallbackY =
-      hitHeights.length > 0
-        ? hitHeights.reduce((a, b) => a + b, 0) / hitHeights.length
-        : Math.max(min.y, groundY);
-
-    const entries = rawPoints.map((pt) => ({
-      x: pt.x,
-      y: (typeof pt.hitY === 'number' ? pt.hitY : fallbackY) + 0.002,
-      z: pt.z,
-      s: pt.s
-    }));
-
-    if (entries.length > 0) {
-      const unitScale = Math.max(0.75, Math.min(w, d) / 0.95) * treeScale;
-      treeController = createScene9TreeGroup(entries, unitScale);
-      contentRoot.add(treeController.group);
-    }
-  }
-
   function fitBoundsAndTravelLimit(obj) {
     contentRoot.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
@@ -459,7 +360,30 @@ export function setupScene9(options = {}) {
     );
 
     surfaceY = min.y;
-    buildTreesForModel(obj);
+
+    // Position trees cleanly around the model's X/Z footprint
+    const spreadX = Math.max(0.25, size.x * 0.42);
+    const spreadZ = Math.max(0.25, size.z * 0.42);
+    const treeUnitScale = Math.max(0.08, Math.min(size.x, size.z) * 0.22);
+
+    if (treeController) {
+      contentRoot.remove(treeController.group);
+      treeController.dispose();
+    }
+    treeController = buildDirectTrees(contentRoot, surfaceY, treeUnitScale);
+    const treeChildren = treeController.group.children;
+    const customOffsets = [
+      [-spreadX, -spreadZ, 1.0],
+      [spreadX, -spreadZ, 1.1],
+      [-spreadX, spreadZ, 0.95],
+      [spreadX, spreadZ, 1.05],
+      [0, -spreadZ * 1.1, 1.15]
+    ];
+    treeChildren.forEach((child, idx) => {
+      const [ox, oz, s] = customOffsets[idx] || [0, 0, 1];
+      child.position.set(ox, surfaceY, oz);
+      child.scale.setScalar(s * treeUnitScale);
+    });
 
     if (dogChickenEntries.length > 0) {
       const avg = new THREE.Vector3();
@@ -634,12 +558,10 @@ export function setupScene9(options = {}) {
     (gltf) => {
       if (disposed) return;
 
-      loadedModelRoot = gltf.scene;
       contentRoot.add(gltf.scene);
       group.updateMatrixWorld(true);
       collectTargets(gltf.scene);
       fitBoundsAndTravelLimit(gltf.scene);
-      needsPostTransformSync = true;
 
       runActions.length = 0;
       idleActions.length = 0;
@@ -712,11 +634,6 @@ export function setupScene9(options = {}) {
     if (disposed) return;
     const dt = Math.min(Math.max(elapsedTime - lastTime, 0), 0.05);
     lastTime = elapsedTime;
-
-    if (needsPostTransformSync && loadedModelRoot) {
-      needsPostTransformSync = false;
-      fitBoundsAndTravelLimit(loadedModelRoot);
-    }
 
     if (mixer) {
       mixer.update(dt);
