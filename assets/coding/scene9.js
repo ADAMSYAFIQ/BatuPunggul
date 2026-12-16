@@ -159,7 +159,7 @@ export function setupScene9(options = {}) {
   const {
     modelPath = './assets/models/scene9.glb',
     groundY = 0,
-    treeGroundY = 0.3,
+    treeGroundY = 0.26,
     runDirection = [1, 0, 0],
     dogChickenSpeed = 0.85,
     runAnimTimeScale = 1.85,
@@ -205,7 +205,7 @@ export function setupScene9(options = {}) {
     rainHeightOffset = 0.02,
     rainExtraHeight = 0.85,
     treeCount = 5,
-    treeScale = 2.4,
+    treeScale = 1.6,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
