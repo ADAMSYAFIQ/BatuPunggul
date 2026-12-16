@@ -105,19 +105,19 @@ function createSceneTrees(groundY = 0) {
   treesGroup.visible = true;
 
   const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x4a3525,
+    color: 0x5c3d28,
     roughness: 0.9,
     metalness: 0.05
   });
 
   const foliageDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x1f4d36,
+    color: 0x2d6a4f,
     roughness: 0.8,
     metalness: 0.02
   });
 
   const foliageMidMat = new THREE.MeshStandardMaterial({
-    color: 0x2d6a4f,
+    color: 0x40916c,
     roughness: 0.78,
     metalness: 0.02
   });
@@ -168,7 +168,7 @@ function createSceneTrees(groundY = 0) {
     const spanZ = Math.max(0.2, max.z - min.z);
     const centerX = (min.x + max.x) * 0.5;
     const centerZ = (min.z + max.z) * 0.5;
-    const scaleFactor = Math.max(0.45, Math.min(spanX, spanZ) / 1.1);
+    const scaleFactor = Math.max(0.7, Math.min(spanX, spanZ) / 0.85);
 
     const raycaster = new THREE.Raycaster();
     const origin = new THREE.Vector3();
@@ -250,9 +250,9 @@ export function setupScene9(options = {}) {
     hintSize = 0.14,
     hintHeight = 0.04,
     rainCount = 500,
-    rainSize = 0.14,
-    rainHeightOffset = 0.05,
-    rainExtraHeight = 0.6,
+    rainSize = 7,
+    rainHeightOffset = 0.02,
+    rainExtraHeight = 1.0,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -363,11 +363,12 @@ export function setupScene9(options = {}) {
   const rainTex = createRainStreakTexture();
   const rainMat = new THREE.PointsMaterial({
     map: rainTex,
+    color: 0xe0f2fe,
     size: rainSize,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.95,
     depthWrite: false,
-    sizeAttenuation: true
+    sizeAttenuation: false
   });
 
   const rainPoints = new THREE.Points(rainGeo, rainMat);
