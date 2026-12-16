@@ -159,7 +159,7 @@ export function setupScene9(options = {}) {
   const {
     modelPath = './assets/models/scene9.glb',
     groundY = 0,
-    treeGroundY = 0.26,
+    treeGroundY = 0.34,
     runDirection = [1, 0, 0],
     dogChickenSpeed = 0.85,
     runAnimTimeScale = 1.85,
@@ -205,7 +205,7 @@ export function setupScene9(options = {}) {
     rainHeightOffset = 0.02,
     rainExtraHeight = 0.85,
     treeCount = 5,
-    treeScale = 1.6,
+    treeScale = 1.35,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -227,11 +227,11 @@ export function setupScene9(options = {}) {
   group.add(contentRoot);
 
   const initialEntries = [
-    [-0.35, treeGroundY, -0.3, 1.0],
-    [0.35, treeGroundY, -0.3, 1.08],
-    [-0.35, treeGroundY, 0.3, 0.95],
-    [0.35, treeGroundY, 0.3, 1.02],
-    [0.0, treeGroundY, -0.36, 1.12]
+    [-0.48, treeGroundY, -0.44, 0.95],
+    [0.48, treeGroundY, -0.44, 1.02],
+    [-0.48, treeGroundY, 0.44, 0.92],
+    [0.48, treeGroundY, 0.44, 0.98],
+    [0.0, treeGroundY, -0.5, 1.05]
   ]
     .slice(0, Math.max(1, treeCount))
     .map(([x, y, z, s]) => ({ x, y, z, s }));
