@@ -19,6 +19,12 @@ const DEFAULT_HOUSE_INFO = {
   }
 };
 
+const DEFAULT_HINT_TEXT = {
+  murut: 'Ketuk rumah panjang untuk melihat maklumat!',
+  bm: 'Ketuk rumah panjang untuk melihat maklumat!',
+  eng: 'Tap a longhouse to view details!'
+};
+
 const HOUSE_COLORS = { punggul: '#fbbf24', tinagas: '#38bdf8' };
 
 /* ------------------------------------------------------------------ */
@@ -236,6 +242,8 @@ function createBird() {
 export function setupScene1(options = {}) {
   const {
     initialLang = 'murut',
+    showHintMessage = true,
+    hintText = {},
     forestAudioPath = './assets/audio/forest.mp3',
     forestVolume = 0.25,
     riverAudioPath = './assets/audio/river.mp3',
@@ -292,6 +300,77 @@ export function setupScene1(options = {}) {
 
   let activeHouse = null;
   let currentLang = 'murut';
+
+  /* ---------- Floating message hint ---------- */
+
+  const hintMessages = { ...DEFAULT_HINT_TEXT, ...hintText };
+  let hintEl = null;
+  let hintDismissed = false;
+  let hintShown = false;
+  let hintLang = '';
+
+  function ensureHintEl() {
+    if (!showHintMessage || typeof document === 'undefined') return null;
+    if (hintEl) return hintEl;
+    const host =
+      document.getElementById('ar-container') ||
+      document.getElementById('viewer-3d-stage') ||
+      document.body;
+    hintEl = document.createElement('div');
+    hintEl.className = 'scene1-hint-badge';
+    Object.assign(hintEl.style, {
+      position: 'fixed',
+      top: '76px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      maxWidth: 'min(92vw, 420px)',
+      background: 'rgba(15, 23, 42, 0.94)',
+      color: '#ffffff',
+      padding: '10px 18px',
+      borderRadius: '999px',
+      border: '2px solid #ffc857',
+      fontFamily: 'sans-serif',
+      fontSize: '14px',
+      fontWeight: '700',
+      lineHeight: '1.3',
+      textAlign: 'center',
+      zIndex: '35',
+      display: 'none',
+      opacity: '0',
+      transition: 'opacity 0.25s ease',
+      pointerEvents: 'none',
+      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
+    });
+    host.appendChild(hintEl);
+    return hintEl;
+  }
+
+  function renderHint(activeLang) {
+    const el = ensureHintEl();
+    if (!el || disposed) return;
+    const shouldShow = !hintDismissed;
+    if (shouldShow !== hintShown || activeLang !== hintLang) {
+      hintShown = shouldShow;
+      hintLang = activeLang;
+      el.textContent = hintMessages[activeLang] || hintMessages.bm || hintMessages.eng || '';
+      if (shouldShow) {
+        el.style.display = 'block';
+        requestAnimationFrame(() => {
+          if (hintEl && hintShown) hintEl.style.opacity = '1';
+        });
+      } else {
+        el.style.opacity = '0';
+        setTimeout(() => {
+          if (hintEl && !hintShown) el.style.display = 'none';
+        }, 260);
+      }
+    }
+  }
+
+  function dismissHint() {
+    hintDismissed = true;
+    renderHint(currentLang);
+  }
 
   /* ---------- "Tap me" hints, tap ripples, label pop ---------- */
 
@@ -375,6 +454,7 @@ export function setupScene1(options = {}) {
   }
 
   function setActiveHouse(houseKey) {
+    dismissHint();
     const becomingActive = activeHouse !== houseKey;
     activeHouse = becomingActive ? houseKey : null;
     punggulLabel.visible = activeHouse === 'punggul';
@@ -616,7 +696,6 @@ export function setupScene1(options = {}) {
   }
 
   function isInRiverCorridor(x, z) {
-    // River sits between Rumah Punggul and Rumah Tinagas in local XZ space
     const p1x = housePos.punggul[0];
     const p1z = housePos.punggul[2];
     const p2x = housePos.tinagas[0];
@@ -627,7 +706,6 @@ export function setupScene1(options = {}) {
     const lenSq = dx * dx + dz * dz;
     if (lenSq < 1e-6) return false;
 
-    // Perpendicular distance from point (x, z) to line connecting the two longhouses
     const t = Math.max(-0.4, Math.min(1.4, ((x - p1x) * dx + (z - p1z) * dz) / lenSq));
     const projX = p1x + t * dx;
     const projZ = p1z + t * dz;
@@ -660,8 +738,7 @@ export function setupScene1(options = {}) {
     }
 
     function isOnRiver(x, z, hit) {
-      // Keep clear of the central winding river channel on the ground plane
-      if (Math.abs(x) < riverHalfWidth) return true;
+      if (Math.abs(x) < riverHalfWidth || isInRiverCorridor(x, z)) return true;
       if (hit && isWaterHit(hit)) return true;
       return false;
     }
@@ -714,7 +791,6 @@ export function setupScene1(options = {}) {
       const z0 = gl.minZ + inset;
       const z1 = gl.maxZ - inset;
 
-      // Build organic clusters on left & right banks instead of straight edge lines
       const clusterCount = 5;
       const anchors = [];
       for (let c = 0; c < clusterCount; c++) {
@@ -726,6 +802,7 @@ export function setupScene1(options = {}) {
         anchors.push([ax, az]);
       }
 
+      const spacing = Math.max(0.08, minTreeSpacing);
       const maxAttempts = Math.max(250, treeCount * 40);
       for (let attempt = 0; attempt < maxAttempts && spots.length < treeCount; attempt++) {
         const [ax, az] = anchors[attempt % anchors.length];
@@ -735,7 +812,7 @@ export function setupScene1(options = {}) {
         const z = az + Math.sin(angle) * dist;
 
         if (x < x0 || x > x1 || z < z0 || z > z1) continue;
-        if (spots.some((sp) => Math.hypot(x - sp.x, z - sp.z) < 0.09)) continue;
+        if (spots.some((sp) => Math.hypot(x - sp.x, z - sp.z) < spacing)) continue;
 
         const y = spotHeight(x, z);
         if (y === null) continue;
@@ -974,6 +1051,7 @@ export function setupScene1(options = {}) {
   currentLang = audioFiles[initialLang] ? initialLang : 'murut';
   const audio = new Audio(audioFiles[currentLang]);
   audio.preload = 'auto';
+  renderHint(currentLang);
 
   function notifyState(state) {
     if (typeof onAudioStateChange === 'function') {
@@ -1005,6 +1083,7 @@ export function setupScene1(options = {}) {
     ensureBackgroundSound();
     const wasPlaying = !audio.paused;
     currentLang = lang;
+    renderHint(currentLang);
     audio.pause();
     audio.src = audioFiles[currentLang];
     audio.currentTime = 0;
@@ -1050,6 +1129,8 @@ export function setupScene1(options = {}) {
     if (disposed) return;
     const delta = Math.min(Math.max(0, elapsedTime - prevElapsed), 0.05);
     prevElapsed = elapsedTime;
+
+    renderHint(currentLang);
 
     clouds.forEach((c) => {
       c.mesh.position.x += c.speed;
@@ -1131,6 +1212,11 @@ export function setupScene1(options = {}) {
     smokeTexture.dispose();
     hitGeo.dispose();
     hitMat.dispose();
+    if (hintEl && hintEl.parentNode) {
+      hintEl.parentNode.removeChild(hintEl);
+      hintEl = null;
+    }
+    hintShown = false;
     if (infoCard && infoCard.parentNode) {
       infoCard.parentNode.removeChild(infoCard);
       infoCard = null;
