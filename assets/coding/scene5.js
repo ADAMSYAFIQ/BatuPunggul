@@ -76,6 +76,394 @@ function createHintRingTexture() {
   return tex;
 }
 
+function createRiverRippleTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 10; i++) {
+    const y = ((i + 0.5) / 10) * 256;
+    ctx.beginPath();
+    ctx.moveTo(12, y);
+    ctx.lineTo(244, y);
+    ctx.stroke();
+  }
+
+  const rings = [
+    { cx: 68, cy: 76, r: 22 },
+    { cx: 164, cy: 148, r: 26 },
+    { cx: 215, cy: 92, r: 18 }
+  ];
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 2.5;
+  rings.forEach(({ cx, cy, r }) => {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r * 1.25, r * 0.72, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function seededRandom(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function attachScene5DioramaExtras(targetHolder, gltfRoot, options = {}) {
+  const {
+    seed = 5,
+    grassCount = 44,
+    pebbleCount = 20,
+    treeCount = 7,
+    sparkleCount = 26,
+    riverFlowSpeed = 0.35,
+    riverEdge = 'bottom',
+    riverStripRatio = 0.17,
+    avoidPoints = [],
+    clearanceRadius = 0.16
+  } = options;
+
+  targetHolder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(gltfRoot);
+  if (box.isEmpty()) {
+    return { update() {}, dispose() {} };
+  }
+
+  const max = targetHolder.worldToLocal(box.max.clone());
+
+  let groundMesh = gltfRoot;
+  let groundBox = box.clone();
+  let bestArea = 0;
+
+  gltfRoot.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const b = new THREE.Box3().setFromObject(obj);
+    if (b.isEmpty()) return;
+    const lMin = targetHolder.worldToLocal(b.min.clone());
+    const lMax = targetHolder.worldToLocal(b.max.clone());
+    const area = Math.abs((lMax.x - lMin.x) * (lMax.z - lMin.z));
+    if (area > bestArea) {
+      bestArea = area;
+      groundMesh = obj;
+      groundBox = b.clone();
+    }
+  });
+
+  const gMin = targetHolder.worldToLocal(groundBox.min.clone());
+  const gMax = targetHolder.worldToLocal(groundBox.max.clone());
+  const plateauTopY = gMax.y;
+
+  const isBottom = riverEdge === 'bottom';
+  let riverMinX = gMin.x + 0.02;
+  let riverMaxX = gMax.x - 0.02;
+  let riverMinZ = isBottom ? gMax.z - (gMax.z - gMin.z) * riverStripRatio : gMin.z + 0.02;
+  let riverMaxZ = isBottom ? gMax.z - 0.01 : gMax.z - 0.02;
+
+  if (!isBottom) {
+    riverMinX = gMax.x - (gMax.x - gMin.x) * riverStripRatio;
+    riverMaxX = gMax.x - 0.01;
+    riverMinZ = gMin.z + 0.02;
+    riverMaxZ = gMax.z - 0.02;
+  }
+
+  let riverMesh = null;
+  gltfRoot.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const name = (obj.name || '').toLowerCase();
+    if (name.includes('river') || name.includes('water') || name.includes('stream')) {
+      const mBox = new THREE.Box3().setFromObject(obj);
+      if (!mBox.isEmpty()) {
+        riverMesh = obj;
+        const mMin = targetHolder.worldToLocal(mBox.min.clone());
+        const mMax = targetHolder.worldToLocal(mBox.max.clone());
+        riverMinX = mMin.x;
+        riverMaxX = mMax.x;
+        riverMinZ = mMin.z;
+        riverMaxZ = mMax.z;
+      }
+    }
+  });
+
+  const raycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
+
+  function sampleSurfaceY(x, z, targetObj = groundMesh, minAllowedY = plateauTopY - 0.12) {
+    rayOrigin.set(x, max.y + 0.5, z);
+    targetHolder.localToWorld(rayOrigin);
+    raycaster.set(rayOrigin, rayDown);
+    const hits = raycaster.intersectObject(targetObj, true);
+    if (!hits.length) return null;
+    const localPt = targetHolder.worldToLocal(hits[0].point.clone());
+    if (localPt.y < minAllowedY) return null;
+    return localPt.y;
+  }
+
+  const extrasGroup = new THREE.Group();
+  extrasGroup.name = 'Scene5DioramaExtras';
+  targetHolder.add(extrasGroup);
+
+  const disposables = [];
+  const rand = seededRandom(seed);
+
+  /* ---------- 1. Animated River Ripples + Sparkles ---------- */
+  const rWidth = Math.max(0.05, riverMaxX - riverMinX);
+  const rDepth = Math.max(0.04, riverMaxZ - riverMinZ);
+  const rCenterX = (riverMinX + riverMaxX) * 0.5;
+  const rCenterZ = (riverMinZ + riverMaxZ) * 0.5;
+
+  const sampledRiver =
+    sampleSurfaceY(rCenterX, rCenterZ, riverMesh || groundMesh, plateauTopY - 0.15) ??
+    plateauTopY;
+  const waterSurfaceY = sampledRiver + 0.002;
+
+  const rippleTex = createRiverRippleTexture();
+  const rippleGeo = new THREE.PlaneGeometry(rWidth * 0.96, rDepth * 0.88);
+  rippleGeo.rotateX(-Math.PI / 2);
+  const rippleMat = new THREE.MeshBasicMaterial({
+    map: rippleTex,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false
+  });
+  const ripplePlane = new THREE.Mesh(rippleGeo, rippleMat);
+  ripplePlane.position.set(rCenterX, waterSurfaceY, rCenterZ);
+  ripplePlane.renderOrder = 4;
+  extrasGroup.add(ripplePlane);
+  disposables.push(rippleTex, rippleGeo, rippleMat);
+
+  const sparkleSurfaceY = waterSurfaceY + 0.0015;
+  const sparklePositions = new Float32Array(sparkleCount * 3);
+  const sparklePhases = new Float32Array(sparkleCount);
+  for (let i = 0; i < sparkleCount; i++) {
+    const sx = riverMinX + rand() * rWidth;
+    const sz = riverMinZ + rand() * rDepth;
+    const sy =
+      (sampleSurfaceY(sx, sz, riverMesh || groundMesh, plateauTopY - 0.15) ?? sampledRiver) +
+      0.0015;
+    sparklePositions[i * 3] = sx;
+    sparklePositions[i * 3 + 1] = sy;
+    sparklePositions[i * 3 + 2] = sz;
+    sparklePhases[i] = rand() * Math.PI * 2;
+  }
+  const sparkleGeo = new THREE.BufferGeometry();
+  const sparkleAttr = new THREE.BufferAttribute(sparklePositions, 3);
+  sparkleGeo.setAttribute('position', sparkleAttr);
+  const sparkleMat = new THREE.PointsMaterial({
+    color: 0xffffff,
+    size: 0.009,
+    transparent: true,
+    opacity: 0.7,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const sparkles = new THREE.Points(sparkleGeo, sparkleMat);
+  sparkles.frustumCulled = false;
+  extrasGroup.add(sparkles);
+  disposables.push(sparkleGeo, sparkleMat);
+
+  /* ---------- 2. Land Clearing Bounds ---------- */
+  const landMinX = gMin.x + 0.05;
+  const landMaxX = gMax.x - 0.05;
+  const landMinZ = gMin.z + 0.05;
+  const landMaxZ = (isBottom ? riverMinZ : gMax.z) - 0.025;
+
+  function isValidLandSpot(x, z, extraClearance = 0) {
+    if (x < landMinX || x > landMaxX || z < landMinZ || z > landMaxZ) return false;
+    for (const pt of avoidPoints) {
+      if (Math.hypot(x - pt[0], z - pt[1]) < clearanceRadius + extraClearance) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  const dummy = new THREE.Object3D();
+
+  /* ---------- 3. Instanced Grass Tufts ---------- */
+  const bladeGeo = new THREE.ConeGeometry(0.011, 0.032, 4);
+  bladeGeo.translate(0, 0.016, 0);
+  const grassMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.85,
+    flatShading: true
+  });
+  const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, grassCount);
+  grassMesh.frustumCulled = false;
+  const grassPalette = ['#4d9b47', '#63b352', '#3f873c'].map((hex) => new THREE.Color(hex));
+
+  const grassItems = [];
+  for (let i = 0; i < grassCount * 6 && grassItems.length < grassCount; i++) {
+    const x = landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
+    const z = landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
+    if (!isValidLandSpot(x, z, -0.05)) continue;
+
+    const gy = sampleSurfaceY(x, z);
+    if (gy === null) continue;
+
+    grassMesh.setColorAt(grassItems.length, grassPalette[grassItems.length % grassPalette.length]);
+    grassItems.push({
+      x,
+      y: gy,
+      z,
+      s: 0.7 + rand() * 0.6,
+      rotY: rand() * Math.PI * 2,
+      phase: rand() * Math.PI * 2
+    });
+  }
+  grassMesh.count = grassItems.length;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  extrasGroup.add(grassMesh);
+  disposables.push(bladeGeo, grassMat);
+
+  /* ---------- 4. Instanced Pebbles ---------- */
+  const pebbleGeo = new THREE.DodecahedronGeometry(0.012, 0);
+  pebbleGeo.scale(1.25, 0.65, 1.0);
+  const pebbleMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.9,
+    flatShading: true
+  });
+  const pebbleMesh = new THREE.InstancedMesh(pebbleGeo, pebbleMat, pebbleCount);
+  pebbleMesh.frustumCulled = false;
+
+  let placedPebbles = 0;
+  for (let i = 0; i < pebbleCount * 6 && placedPebbles < pebbleCount; i++) {
+    const nearBank = i % 2 === 0 && isBottom;
+    const x = landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
+    const z = nearBank
+      ? Math.max(landMinZ, landMaxZ - rand() * 0.08)
+      : landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
+    if (!isValidLandSpot(x, z, -0.06)) continue;
+
+    const gy = sampleSurfaceY(x, z);
+    if (gy === null) continue;
+
+    dummy.position.set(x, gy + 0.004, z);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.setScalar(0.65 + rand() * 0.75);
+    dummy.updateMatrix();
+    pebbleMesh.setMatrixAt(placedPebbles, dummy.matrix);
+    placedPebbles++;
+  }
+  pebbleMesh.count = placedPebbles;
+  pebbleMesh.instanceMatrix.needsUpdate = true;
+  extrasGroup.add(pebbleMesh);
+  disposables.push(pebbleGeo, pebbleMat);
+
+  /* ---------- 5. Instanced Low-Poly Trees ---------- */
+  const trunkGeo = new THREE.CylinderGeometry(0.01, 0.015, 0.06, 6);
+  trunkGeo.translate(0, 0.03, 0);
+  const crownGeo = new THREE.ConeGeometry(0.05, 0.11, 7);
+  crownGeo.translate(0, 0.105, 0);
+
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x6b4423,
+    roughness: 0.95,
+    flatShading: true
+  });
+  const crownMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.9,
+    flatShading: true
+  });
+
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+  const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
+  trunkInst.frustumCulled = false;
+  crownInst.frustumCulled = false;
+
+  const crownPalette = ['#2f6f3e', '#3b8248', '#275c34'].map((hex) => new THREE.Color(hex));
+  const treeItems = [];
+
+  for (let i = 0; i < treeCount * 10 && treeItems.length < treeCount; i++) {
+    const x = landMinX + 0.03 + rand() * Math.max(0.06, landMaxX - landMinX - 0.06);
+    const z = landMinZ + 0.03 + rand() * Math.max(0.06, landMaxZ - landMinZ - 0.06);
+
+    if (!isValidLandSpot(x, z, 0.03)) continue;
+    if (treeItems.some((t) => Math.hypot(x - t.x, z - t.z) < 0.13)) continue;
+
+    const gy = sampleSurfaceY(x, z);
+    if (gy === null) continue;
+
+    crownInst.setColorAt(treeItems.length, crownPalette[treeItems.length % crownPalette.length]);
+    treeItems.push({
+      x,
+      y: gy,
+      z,
+      s: 0.75 + rand() * 0.4,
+      rotY: rand() * Math.PI * 2,
+      phase: rand() * Math.PI * 2
+    });
+  }
+
+  trunkInst.count = treeItems.length;
+  crownInst.count = treeItems.length;
+  if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+  extrasGroup.add(trunkInst, crownInst);
+  disposables.push(trunkGeo, crownGeo, trunkMat, crownMat);
+
+  function update(elapsedTime = 0, delta = 0.016) {
+    rippleTex.offset.x -= riverFlowSpeed * delta;
+
+    const sAttr = sparkleGeo.getAttribute('position');
+    for (let i = 0; i < sparkleCount; i++) {
+      let sx = sAttr.getX(i) + riverFlowSpeed * 0.25 * delta;
+      const sz = sAttr.getZ(i);
+      if (sx > riverMaxX) {
+        sx = riverMinX;
+      }
+      sAttr.setXYZ(i, sx, sparkleSurfaceY, sz);
+    }
+    sAttr.needsUpdate = true;
+
+    for (let i = 0; i < grassItems.length; i++) {
+      const g = grassItems[i];
+      dummy.position.set(g.x, g.y, g.z);
+      dummy.rotation.set(0, g.rotY, Math.sin(elapsedTime * 2.4 + g.phase) * 0.08);
+      dummy.scale.setScalar(g.s);
+      dummy.updateMatrix();
+      grassMesh.setMatrixAt(i, dummy.matrix);
+    }
+    if (grassItems.length > 0) grassMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < treeItems.length; i++) {
+      const tr = treeItems[i];
+      dummy.position.set(tr.x, tr.y, tr.z);
+      dummy.rotation.set(0, tr.rotY, Math.sin(elapsedTime * 1.1 + tr.phase) * 0.025);
+      dummy.scale.setScalar(tr.s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+      crownInst.setMatrixAt(i, dummy.matrix);
+    }
+    if (treeItems.length > 0) {
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  function dispose() {
+    disposables.forEach((d) => d && d.dispose && d.dispose());
+    targetHolder.remove(extrasGroup);
+  }
+
+  return { update, dispose };
+}
+
 function loadSoundFile(url, { volume = 0.85, loop = false, preload = 'auto' } = {}) {
   if (!url) return null;
   const audio = new Audio(encodeURI(url));
@@ -118,6 +506,7 @@ export function setupScene5(options = {}) {
     laughAudioPath = './assets/audio/boy_laugh.mp3',
     laughVolume = 0.85,
     laughDelayMs = 350,
+    dioramaExtrasOptions = {},
     actionDuration = 4.2,
     initialLang = 'murut',
     showHint = true,
@@ -133,6 +522,8 @@ export function setupScene5(options = {}) {
   const group = new THREE.Group();
   const sceneHolder = new THREE.Group();
   group.add(sceneHolder);
+
+  let dioramaExtras = null;
 
   let mixer = null;
   const villagerIdleActions = [];
@@ -233,7 +624,7 @@ export function setupScene5(options = {}) {
   hintRingSprite.renderOrder = 10;
   hintRingSprite.visible = !!showHint;
   hintRingSprite.position.set(magunPos[0], magunPos[1] + 0.16, magunPos[2]);
-  group.add(hintRingSprite);
+  sceneHolder.add(hintRingSprite);
 
   const hintRippleMat = new THREE.SpriteMaterial({
     map: hintRingTex,
@@ -246,7 +637,7 @@ export function setupScene5(options = {}) {
   hintRippleSprite.renderOrder = 11;
   hintRippleSprite.visible = false;
   hintRippleSprite.position.set(magunPos[0], magunPos[1] + 0.16, magunPos[2]);
-  group.add(hintRippleSprite);
+  sceneHolder.add(hintRippleSprite);
 
   let circleHintVisible = !!showHint;
   let hintRippleTimer = -1;
@@ -269,12 +660,12 @@ export function setupScene5(options = {}) {
   // Optional callout sprites
   const laughSprite = createShoutSprite('HAHAHA!', '#1e3a8a', '#fde047', '#ffffff');
   laughSprite.position.set(...villagerPos);
-  group.add(laughSprite);
+  sceneHolder.add(laughSprite);
 
   const comfortSprite = createShoutSprite('POOR BOY...', '#0f766e', '#99f6e4', '#ffffff');
   comfortSprite.scale.set(0.32, 0.11, 1);
   comfortSprite.position.set(...magunPos);
-  group.add(comfortSprite);
+  sceneHolder.add(comfortSprite);
 
   // SFX Setup (dog huff + reused kid/boy laugh)
   const dogHuffAudio = loadSoundFile(dogHuffAudioPath, { volume: dogHuffVolume });
@@ -436,7 +827,6 @@ export function setupScene5(options = {}) {
 
     const fallbackIdle = foundIdle.length > 0 ? foundIdle : [clips[0]];
 
-    // Villagers: idle -> laugh
     fallbackIdle.forEach((clip) => {
       const act = mixer.clipAction(clip);
       act.setLoop(THREE.LoopRepeat, Infinity);
@@ -448,7 +838,6 @@ export function setupScene5(options = {}) {
       villagerLaughActions.push(act);
     });
 
-    // Magun (boy): idle -> kneel down to comfort dog
     fallbackIdle.forEach((clip) => {
       const act = mixer.clipAction(clip);
       act.setLoop(THREE.LoopRepeat, Infinity);
@@ -465,7 +854,6 @@ export function setupScene5(options = {}) {
       magunKneelActions.push(act);
     });
 
-    // Dog: tired / laying down continuously
     const dogClips = foundDogLay.length > 0 ? foundDogLay : fallbackIdle;
     dogClips.forEach((clip) => {
       const act = mixer.clipAction(clip);
@@ -478,13 +866,13 @@ export function setupScene5(options = {}) {
   }
 
   function updateAnchorsFromModels() {
-    group.updateMatrixWorld(true);
+    sceneHolder.updateMatrixWorld(true);
 
     if (villagerRoots.length > 0) {
       const box = new THREE.Box3().setFromObject(villagerRoots[0]);
       if (!box.isEmpty()) {
-        const center = group.worldToLocal(box.getCenter(new THREE.Vector3()));
-        const top = group.worldToLocal(box.max.clone());
+        const center = sceneHolder.worldToLocal(box.getCenter(new THREE.Vector3()));
+        const top = sceneHolder.worldToLocal(box.max.clone());
         laughSprite.position.set(center.x, top.y + 0.14, center.z);
       }
     }
@@ -492,8 +880,8 @@ export function setupScene5(options = {}) {
     if (magunRoots.length > 0) {
       const box = new THREE.Box3().setFromObject(magunRoots[0]);
       if (!box.isEmpty()) {
-        const center = group.worldToLocal(box.getCenter(new THREE.Vector3()));
-        const top = group.worldToLocal(box.max.clone());
+        const center = sceneHolder.worldToLocal(box.getCenter(new THREE.Vector3()));
+        const top = sceneHolder.worldToLocal(box.max.clone());
         comfortSprite.position.set(center.x, top.y + 0.12, center.z);
         hintRingAnchor.set(center.x, top.y + 0.08, center.z);
         hintRingSprite.position.copy(hintRingAnchor);
@@ -501,8 +889,8 @@ export function setupScene5(options = {}) {
     } else if (dogRoots.length > 0) {
       const box = new THREE.Box3().setFromObject(dogRoots[0]);
       if (!box.isEmpty()) {
-        const center = group.worldToLocal(box.getCenter(new THREE.Vector3()));
-        const top = group.worldToLocal(box.max.clone());
+        const center = sceneHolder.worldToLocal(box.getCenter(new THREE.Vector3()));
+        const top = sceneHolder.worldToLocal(box.max.clone());
         hintRingAnchor.set(center.x, top.y + 0.08, center.z);
         hintRingSprite.position.copy(hintRingAnchor);
       }
@@ -542,7 +930,16 @@ export function setupScene5(options = {}) {
     });
   }
 
-  // Narration Audio Setup (Murut / BM / Eng)
+  function collectAvoidPoints() {
+    const pts = [];
+    const allRoots = [...magunRoots, ...dogRoots, ...villagerRoots];
+    allRoots.forEach((r) => {
+      const p = sceneHolder.worldToLocal(r.getWorldPosition(new THREE.Vector3()));
+      pts.push([p.x, p.z]);
+    });
+    return pts;
+  }
+
   const audioFiles = {
     murut: encodeURI('./assets/audio/murut/AR page 5 murut.mpeg'),
     bm: encodeURI('./assets/audio/malay/AR page 5 malay.mp3'),
@@ -576,7 +973,6 @@ export function setupScene5(options = {}) {
     }
   }
 
-  // Load Scene 5 model
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   loader.load(
@@ -596,6 +992,17 @@ export function setupScene5(options = {}) {
       setupAnimations(gltf.scene, gltf.animations || []);
       updateAnchorsFromModels();
 
+      if (dioramaExtras) {
+        dioramaExtras.dispose();
+        dioramaExtras = null;
+      }
+      dioramaExtras = attachScene5DioramaExtras(sceneHolder, gltf.scene, {
+        seed: 5,
+        riverEdge: 'bottom',
+        avoidPoints: collectAvoidPoints(),
+        ...dioramaExtrasOptions
+      });
+
       isActionActive = false;
       syncCalloutVisibility();
       applyRoleAnimations(false);
@@ -608,7 +1015,6 @@ export function setupScene5(options = {}) {
     }
   );
 
-  // Raycasting tap helper
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
 
@@ -695,7 +1101,6 @@ export function setupScene5(options = {}) {
     stopSfx();
   }
 
-  // Frame-by-frame update loop
   let prevElapsed = 0;
   function update(elapsedTime) {
     if (disposed) return;
@@ -706,6 +1111,10 @@ export function setupScene5(options = {}) {
 
     if (mixer) {
       mixer.update(delta);
+    }
+
+    if (dioramaExtras) {
+      dioramaExtras.update(elapsedTime, delta);
     }
 
     hintRingSprite.visible = circleHintVisible && !isActionActive;
@@ -752,14 +1161,19 @@ export function setupScene5(options = {}) {
     disposed = true;
     stopAllAudio();
 
+    if (dioramaExtras) {
+      dioramaExtras.dispose();
+      dioramaExtras = null;
+    }
+
     if (hintEl && hintEl.parentNode) {
       hintEl.parentNode.removeChild(hintEl);
       hintEl = null;
     }
     hintShown = false;
 
-    group.remove(hintRingSprite);
-    group.remove(hintRippleSprite);
+    sceneHolder.remove(hintRingSprite);
+    sceneHolder.remove(hintRippleSprite);
     hintRingTex.dispose();
     hintRingMat.dispose();
     hintRippleMat.dispose();
