@@ -13,12 +13,14 @@ function createFogTexture() {
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
   for (let k = 0; k < 8; k++) {
-    const cx = 64 + (Math.random() - 0.5) * 44;
-    const cy = 64 + (Math.random() - 0.5) * 44;
-    const r = 30 + Math.random() * 22;
+    const cx = 64 + (Math.random() - 0.5) * 40;
+    const cy = 64 + (Math.random() - 0.5) * 40;
+    const r = 28 + Math.random() * 20;
     const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    grad.addColorStop(0.6, 'rgba(235, 240, 255, 0.22)');
     grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
@@ -67,11 +69,6 @@ function createBird() {
   return bird;
 }
 
-function rgb(hex) {
-  const c = new THREE.Color(hex);
-  return [c.r, c.g, c.b];
-}
-
 const DEFAULT_HINT_TEXT = {
   murut: 'Sapukan / ketuk kabus untuk melihat Batu Punggul!',
   bm: 'Sapukan / ketuk kabus untuk melihat Batu Punggul!',
@@ -82,11 +79,11 @@ export function setupScene11(options = {}) {
   const {
     modelPath = './assets/models/scene11.glb',
     initialLang = 'murut',
-    smokeCount = 440,
-    smokeSize = 0.26,
+    smokeCount = 65,
+    smokeSize = 0.42,
     fogHeight = 0.75,
-    fogStormColor = 0x8f7fb8,
-    fogMorningColor = 0xd3d6e6,
+    fogStormColor = 0xc9c2e6,
+    fogMorningColor = 0xeef2ff,
     autoClearThreshold = 0.5,
     dimUnderSmoke = 0.6,
     showHint = true,
@@ -320,88 +317,81 @@ export function setupScene11(options = {}) {
   revealLight.position.set(0, 1.8, 1.0);
   spin.add(revealLight);
 
-  /* ---------- 2. Mist ---------- */
+  /* ---------- 2. Mist (Sprite puffs visible in AR & 3D) ---------- */
 
-  const stormA = rgb(fogStormColor);
-  const stormB = rgb(0x7a8bb8);
-  const morning = rgb(fogMorningColor);
+  const stormColorObj = new THREE.Color(fogStormColor);
+  const morningColorObj = new THREE.Color(fogMorningColor);
+  const fogTexture = createFogTexture();
 
-  const fogPositions = new Float32Array(smokeCount * 3);
-  const fogColors = new Float32Array(smokeCount * 4);
-  const fogSeeds = new Float32Array(smokeCount);
-  const fogH = new Float32Array(smokeCount);
-  const fogSpeed = new Float32Array(smokeCount);
-  const fogAnchor = new Int16Array(smokeCount);
-  const fogRadius = new Float32Array(smokeCount);
-  const fogAngle = new Float32Array(smokeCount);
-  const fogOrbit = new Float32Array(smokeCount);
-  const wiped = new Float32Array(smokeCount);
+  const fogGroup = new THREE.Group();
+  fogGroup.name = 'Scene11MistSprites';
+  spin.add(fogGroup);
 
-  for (let i = 0; i < smokeCount; i++) {
-    fogSeeds[i] = Math.random() * Math.PI * 2;
-    fogSpeed[i] = 0.6 + Math.random() * 0.8;
-    fogColors[i * 4] = stormA[0];
-    fogColors[i * 4 + 1] = stormA[1];
-    fogColors[i * 4 + 2] = stormA[2];
-    fogColors[i * 4 + 3] = 0;
+  const puffs = Array.from({ length: smokeCount }, (_, i) => {
+    const mat = new THREE.SpriteMaterial({
+      map: fogTexture,
+      color: stormColorObj.clone(),
+      transparent: true,
+      opacity: 0.65,
+      depthTest: false,
+      depthWrite: false
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.renderOrder = 7;
+    sprite.frustumCulled = false;
+    fogGroup.add(sprite);
+
+    return {
+      sprite,
+      mat,
+      seed: Math.random() * Math.PI * 2,
+      speed: 0.6 + Math.random() * 0.8,
+      h: Math.random(),
+      anchor: -1,
+      radius: 0.15,
+      angle: Math.random() * Math.PI * 2,
+      orbit: 0.04,
+      wiped: 0,
+      baseScale: 0.8 + ((i * 5) % 5) * 0.1
+    };
+  });
+
+  function fogY(p) {
+    return area.minY + p.h * (area.fogTop - area.minY);
   }
 
-  function fogY(i) {
-    return area.minY + fogH[i] * (area.fogTop - area.minY);
-  }
-
-  function placePuff(i) {
+  function placePuff(p, index = 0) {
     const anchored = focus.length > 0 && Math.random() < 0.4;
     if (anchored) {
-      fogAnchor[i] = i % focus.length;
-      fogRadius[i] = (0.04 + Math.random() * 0.2) * area.size;
-      fogAngle[i] = Math.random() * Math.PI * 2;
-      fogOrbit[i] = (Math.random() < 0.5 ? -1 : 1) * (0.03 + Math.random() * 0.05);
-      fogH[i] = Math.pow(Math.random(), 1.2);
+      p.anchor = index % focus.length;
+      p.radius = (0.04 + Math.random() * 0.2) * area.size;
+      p.angle = Math.random() * Math.PI * 2;
+      p.orbit = (Math.random() < 0.5 ? -1 : 1) * (0.03 + Math.random() * 0.05);
+      p.h = Math.pow(Math.random(), 1.2);
+      const f = focus[p.anchor];
+      p.sprite.position.set(
+        f.cx + Math.cos(p.angle) * p.radius,
+        fogY(p),
+        f.cz + Math.sin(p.angle) * p.radius * 0.8
+      );
     } else {
-      fogAnchor[i] = -1;
-      fogPositions[i * 3] = area.minX + Math.random() * (area.maxX - area.minX);
-      fogPositions[i * 3 + 2] = area.minZ + Math.random() * (area.maxZ - area.minZ);
-      fogH[i] = Math.pow(Math.random(), 1.5);
-    }
-    fogPositions[i * 3 + 1] = fogY(i);
-    if (anchored) {
-      const f = focus[fogAnchor[i]];
-      fogPositions[i * 3] = f.cx + Math.cos(fogAngle[i]) * fogRadius[i];
-      fogPositions[i * 3 + 2] = f.cz + Math.sin(fogAngle[i]) * fogRadius[i] * 0.8;
+      p.anchor = -1;
+      p.h = Math.pow(Math.random(), 1.5);
+      p.sprite.position.set(
+        area.minX + Math.random() * (area.maxX - area.minX),
+        fogY(p),
+        area.minZ + Math.random() * (area.maxZ - area.minZ)
+      );
     }
   }
 
   function resetFog() {
-    for (let i = 0; i < smokeCount; i++) placePuff(i);
+    puffs.forEach((p, idx) => {
+      p.wiped = 0;
+      placePuff(p, idx);
+    });
   }
   resetFog();
-
-  const fogGeo = new THREE.BufferGeometry();
-  const fogPosAttr = new THREE.BufferAttribute(fogPositions, 3);
-  const fogColAttr = new THREE.BufferAttribute(fogColors, 4);
-  fogGeo.setAttribute('position', fogPosAttr);
-  fogGeo.setAttribute('color', fogColAttr);
-
-  const fogTexture = createFogTexture();
-  const fogMat = new THREE.PointsMaterial({
-    map: fogTexture,
-    size: smokeSize * area.size,
-    sizeAttenuation: true,
-    transparent: true,
-    vertexColors: true,
-    depthWrite: false
-  });
-  fogMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <logdepthbuf_vertex>',
-      'gl_PointSize = min(gl_PointSize, 256.0);\n#include <logdepthbuf_vertex>'
-    );
-  };
-
-  const fogPoints = new THREE.Points(fogGeo, fogMat);
-  fogPoints.frustumCulled = false;
-  spin.add(fogPoints);
 
   let smokeClear = 0;
   let targetClear = 0;
@@ -510,7 +500,6 @@ export function setupScene11(options = {}) {
     focus = findFocusPoints(root);
     if (!focus.length) focus = [{ cx: area.cx, cz: area.cz, minY: area.minY, maxY }];
 
-    fogMat.size = smokeSize * area.size;
     revealLight.position.set(area.cx, maxY + 0.6, area.cz + area.size * 0.25);
     birds.forEach((bd) => bd.bird.scale.setScalar(area.size / 1.8));
     resetFog();
@@ -549,12 +538,12 @@ export function setupScene11(options = {}) {
     if (targetClear < 0.5) {
       dismissHints();
       wipeFromScreenCoords(clientX, clientY, domElement, camera);
-      const radius = 0.22 * area.size;
-      for (let i = 0; i < smokeCount; i++) {
-        const dx = fogPositions[i * 3] - wipePoint.x;
-        const dz = fogPositions[i * 3 + 2] - wipePoint.z;
+      const radius = 0.26 * area.size;
+      for (const p of puffs) {
+        const dx = p.sprite.position.x - wipePoint.x;
+        const dz = p.sprite.position.z - wipePoint.z;
         if (dx * dx + dz * dz < radius * radius) {
-          wiped[i] = Math.min(1, wiped[i] + 0.45);
+          p.wiped = Math.min(1, p.wiped + 0.5);
         }
       }
       return 'mist_wipe';
@@ -980,74 +969,61 @@ export function setupScene11(options = {}) {
 
     const lift = 1 - clear * 1.25;
     const wipeActive = performance.now() < wipeUntil;
-    const wipeR = 0.16 * area.size;
+    const wipeR = 0.22 * area.size;
     const refill = refillTimer > 0 ? 0.8 : 0.03;
     if (refillTimer > 0) refillTimer = Math.max(0, refillTimer - delta);
     const width = area.maxX - area.minX;
     const depth = area.maxZ - area.minZ;
     let wipedSum = 0;
 
-    for (let i = 0; i < smokeCount; i++) {
-      const k = i * 3;
-      const seed = fogSeeds[i];
-      const spd = fogSpeed[i];
-      const h = fogH[i];
-      let x;
-      let z;
+    for (let i = 0; i < puffs.length; i++) {
+      const p = puffs[i];
+      const pos = p.sprite.position;
 
-      if (fogAnchor[i] >= 0) {
-        const f = focus[fogAnchor[i]];
-        fogAngle[i] += fogOrbit[i] * delta;
-        const r = fogRadius[i] * (1 + 0.12 * Math.sin(elapsedTime * 0.3 + seed));
-        x = f.cx + Math.cos(fogAngle[i]) * r;
-        z = f.cz + Math.sin(fogAngle[i]) * r * 0.8;
+      if (p.anchor >= 0 && focus[p.anchor]) {
+        const f = focus[p.anchor];
+        p.angle += p.orbit * delta;
+        const r = p.radius * (1 + 0.12 * Math.sin(elapsedTime * 0.3 + p.seed));
+        pos.x = f.cx + Math.cos(p.angle) * r;
+        pos.z = f.cz + Math.sin(p.angle) * r * 0.8;
       } else {
-        x = fogPositions[k];
-        z = fogPositions[k + 2];
-        x += (Math.cos(elapsedTime * 0.18 + seed) * 0.03 + 0.025 * spd) * unit * delta;
-        z += Math.sin(elapsedTime * 0.15 + seed * 1.7) * 0.03 * unit * delta;
-        if (x > area.maxX) x -= width;
-        else if (x < area.minX) x += width;
-        if (z > area.maxZ) z -= depth;
-        else if (z < area.minZ) z += depth;
+        pos.x += (Math.cos(elapsedTime * 0.18 + p.seed) * 0.03 + 0.025 * p.speed) * unit * delta;
+        pos.z += Math.sin(elapsedTime * 0.15 + p.seed * 1.7) * 0.03 * unit * delta;
+        if (pos.x > area.maxX) pos.x -= width;
+        else if (pos.x < area.minX) pos.x += width;
+        if (pos.z > area.maxZ) pos.z -= depth;
+        else if (pos.z < area.minZ) pos.z += depth;
       }
-      const y = fogY(i) + Math.sin(elapsedTime * 0.35 + seed) * 0.02 * unit;
-
-      fogPositions[k] = x;
-      fogPositions[k + 1] = y;
-      fogPositions[k + 2] = z;
+      pos.y = fogY(p) + Math.sin(elapsedTime * 0.35 + p.seed) * 0.02 * unit;
 
       if (wipeActive) {
-        const wx = x - wipePoint.x;
-        const wz = z - wipePoint.z;
+        const wx = pos.x - wipePoint.x;
+        const wz = pos.z - wipePoint.z;
         if (wx * wx + wz * wz < wipeR * wipeR) {
-          wiped[i] = Math.min(1, wiped[i] + 2.5 * delta);
+          p.wiped = Math.min(1, p.wiped + 2.5 * delta);
         }
       }
-      if (targetClear < 0.5) wiped[i] = Math.max(0, wiped[i] - refill * delta);
-      wipedSum += wiped[i];
+      if (targetClear < 0.5) p.wiped = Math.max(0, p.wiped - refill * delta);
+      wipedSum += p.wiped;
 
-      let visible = 1 - smoothstep(lift, lift + 0.25, h);
-      visible = Math.max(visible, 0.12 * (1 - h) * clear);
+      let visible = 1 - smoothstep(lift, lift + 0.25, p.h);
+      visible = Math.max(visible, 0.15 * (1 - p.h) * clear);
 
-      const edgeFade =
-        fogAnchor[i] >= 0
-          ? 1
-          : smoothstep(0, 0.1 * width, Math.min(x - area.minX, area.maxX - x)) *
-            smoothstep(0, 0.1 * depth, Math.min(z - area.minZ, area.maxZ - z));
-      fogColors[i * 4 + 3] = 0.55 * visible * (1 - wiped[i]) * edgeFade * (1 - 0.4 * h);
+      const alpha = 0.65 * visible * (1 - p.wiped) * (1 - 0.35 * p.h);
+      p.mat.opacity = Math.max(0, Math.min(0.85, alpha));
+      p.sprite.visible = p.mat.opacity > 0.015;
 
-      const tint = 0.5 + 0.5 * Math.sin(seed * 3);
-      const mix = clear * (0.55 + 0.45 * h);
-      for (let c = 0; c < 3; c++) {
-        const base = stormA[c] + (stormB[c] - stormA[c]) * tint;
-        fogColors[i * 4 + c] = base + (morning[c] - base) * mix;
-      }
+      const puffSize = smokeSize * area.size * p.baseScale;
+      p.sprite.scale.set(puffSize, puffSize, 1);
+
+      const tint = 0.5 + 0.5 * Math.sin(p.seed * 3);
+      const mix = clear * (0.55 + 0.45 * p.h);
+      p.mat.color
+        .copy(stormColorObj)
+        .lerp(morningColorObj, mix * (0.4 + 0.6 * tint));
     }
-    fogPosAttr.needsUpdate = true;
-    fogColAttr.needsUpdate = true;
 
-    const progress = wipedSum / smokeCount;
+    const progress = wipedSum / puffs.length;
     if (typeof onWipeProgress === 'function' && Math.abs(progress - lastProgress) > 0.01) {
       lastProgress = progress;
       onWipeProgress(progress);
@@ -1126,6 +1102,13 @@ export function setupScene11(options = {}) {
       em.mat.emissiveIntensity = em.intensity;
     });
 
+    puffs.forEach((p) => {
+      fogGroup.remove(p.sprite);
+      p.mat.dispose();
+    });
+    spin.remove(fogGroup);
+    fogTexture.dispose();
+
     group.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
       const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
@@ -1137,7 +1120,6 @@ export function setupScene11(options = {}) {
         m.dispose();
       });
     });
-    fogTexture.dispose();
 
     group.removeFromParent();
   }
