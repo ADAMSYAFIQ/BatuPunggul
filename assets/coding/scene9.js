@@ -79,16 +79,15 @@ function createTapHintUI(hintStyle = {}) {
   return hint;
 }
 
-// Standard low-poly trees using MeshBasicMaterial so they always show in AR
 function createScene9TreeGroup(entries, scale = 1) {
-  const trunkGeo = new THREE.CylinderGeometry(0.016, 0.025, 0.095, 6);
-  trunkGeo.translate(0, 0.0475, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.018, 0.028, 0.11, 6);
+  trunkGeo.translate(0, 0.055, 0);
 
-  const lowGeo = new THREE.ConeGeometry(0.11, 0.15, 7);
-  lowGeo.translate(0, 0.155, 0);
+  const lowGeo = new THREE.ConeGeometry(0.125, 0.17, 7);
+  lowGeo.translate(0, 0.175, 0);
 
-  const topGeo = new THREE.ConeGeometry(0.082, 0.125, 7);
-  topGeo.translate(0, 0.23, 0);
+  const topGeo = new THREE.ConeGeometry(0.095, 0.14, 7);
+  topGeo.translate(0, 0.26, 0);
 
   const trunkMat = new THREE.MeshBasicMaterial({
     color: 0x6b4423,
@@ -205,7 +204,7 @@ export function setupScene9(options = {}) {
     rainHeightOffset = 0.02,
     rainExtraHeight = 0.85,
     treeCount = 5,
-    treeScale = 1.25,
+    treeScale = 2.2,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -440,10 +439,9 @@ export function setupScene9(options = {}) {
     }));
 
     if (entries.length > 0) {
-      const unitScale = Math.max(0.65, Math.min(w, d) / 1.05) * treeScale;
+      const unitScale = Math.max(0.75, Math.min(w, d) / 0.95) * treeScale;
       treeController = createScene9TreeGroup(entries, unitScale);
       contentRoot.add(treeController.group);
-      console.log('[Scene9] Trees created:', entries.length, 'fallbackY:', fallbackY);
     }
   }
 
@@ -666,13 +664,6 @@ export function setupScene9(options = {}) {
         updateHintVisibility();
         mixer.update(0);
       }
-
-      console.log('[Scene9] Clips:', clips.map((c) => c.name || '(unnamed)'));
-      console.log(
-        '[Scene9] Dog/Chicken roots:',
-        dogChickenEntries.map((e) => e.obj.name || '(unnamed)')
-      );
-      console.log('[Scene9] Loop distance:', loopDistance);
     },
     undefined,
     (err) => console.error('[Scene9] GLB load error:', err)
