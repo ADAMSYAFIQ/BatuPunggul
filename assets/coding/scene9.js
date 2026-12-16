@@ -79,103 +79,87 @@ function createTapHintUI(hintStyle = {}) {
   return hint;
 }
 
-// Trees sized in local marker/scene units (~0.25 tall) so they show clearly in AR
-function createARTrees(parent, baseY = 0) {
-  const existing = parent.getObjectByName('Scene9Trees');
-  if (existing) parent.remove(existing);
+function createScene9TreeGroup(entries, scale = 1) {
+  const trunkGeo = new THREE.CylinderGeometry(0.016, 0.025, 0.095, 6);
+  trunkGeo.translate(0, 0.0475, 0);
 
-  const trunkGeo = new THREE.CylinderGeometry(0.015, 0.024, 0.08, 6);
-  trunkGeo.translate(0, 0.04, 0);
+  const lowGeo = new THREE.ConeGeometry(0.11, 0.15, 7);
+  lowGeo.translate(0, 0.155, 0);
 
-  const lowGeo = new THREE.ConeGeometry(0.095, 0.13, 7);
-  lowGeo.translate(0, 0.135, 0);
-
-  const topGeo = new THREE.ConeGeometry(0.07, 0.105, 7);
-  topGeo.translate(0, 0.195, 0);
+  const topGeo = new THREE.ConeGeometry(0.082, 0.125, 7);
+  topGeo.translate(0, 0.23, 0);
 
   const trunkMat = new THREE.MeshBasicMaterial({
     color: 0x6b4423,
     side: THREE.DoubleSide
   });
 
-  const colors = [0x2e7d32, 0x388e54, 0x43a047, 0x4caf50, 0x2e7d32];
-  const spots = [
-    [-0.36, -0.32, 1.0],
-    [0.36, -0.32, 1.05],
-    [-0.36, 0.32, 0.95],
-    [0.36, 0.32, 1.0],
-    [0.0, -0.38, 1.1]
-  ];
+  const leafColors = [0x388e54, 0x43a047, 0x2e7d32, 0x66bb6a];
+  const leafMats = leafColors.map(
+    (hex) =>
+      new THREE.MeshBasicMaterial({
+        color: hex,
+        side: THREE.DoubleSide
+      })
+  );
 
-  const treeGroup = new THREE.Group();
-  treeGroup.name = 'Scene9Trees';
+  const root = new THREE.Group();
+  root.name = 'Scene9Trees';
 
-  const animatedTrees = [];
-  spots.forEach(([x, z, s], i) => {
-    const leafMat = new THREE.MeshBasicMaterial({
-      color: colors[i % colors.length],
-      side: THREE.DoubleSide
-    });
-
-    const single = new THREE.Group();
-    single.name = `Scene9Tree_${i}`;
+  const items = entries.map(({ x, y, z, s = 1 }, i) => {
+    const mat = leafMats[i % leafMats.length];
+    const tree = new THREE.Group();
+    tree.name = `Scene9Tree_${i}`;
 
     const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-    const low = new THREE.Mesh(lowGeo, leafMat);
-    const top = new THREE.Mesh(topGeo, leafMat);
+    const low = new THREE.Mesh(lowGeo, mat);
+    const top = new THREE.Mesh(topGeo, mat);
+
     [trunk, low, top].forEach((m) => {
       m.frustumCulled = false;
       m.renderOrder = 8;
     });
 
-    single.add(trunk, low, top);
-    single.position.set(x, baseY, z);
-    single.rotation.y = i * 1.3;
-    single.scale.setScalar(s);
+    tree.add(trunk, low, top);
+    const rotY = i * 1.7;
+    const phase = i * 0.9;
+    const speed = 0.8 + (i % 3) * 0.25;
+    const finalScale = s * scale;
 
-    treeGroup.add(single);
-    animatedTrees.push({
-      node: single,
-      rotY: i * 1.3,
-      phase: i * 0.9,
-      speed: 0.8 + (i % 3) * 0.25
-    });
+    tree.position.set(x, y, z);
+    tree.rotation.y = rotY;
+    tree.scale.setScalar(finalScale);
+
+    root.add(tree);
+    return { node: tree, rotY, phase, speed, finalScale };
   });
 
-  parent.add(treeGroup);
-
-  return {
-    group: treeGroup,
-    setBaseY(y) {
-      treeGroup.position.y = y;
-    },
-    apply(t = 0) {
-      for (const item of animatedTrees) {
-        item.node.rotation.set(
-          Math.cos(t * item.speed * 0.7 + item.phase) * 0.015,
-          item.rotY,
-          Math.sin(t * item.speed + item.phase) * 0.025
-        );
-      }
-    },
-    dispose() {
-      trunkGeo.dispose();
-      lowGeo.dispose();
-      topGeo.dispose();
-      trunkMat.dispose();
-      treeGroup.traverse((obj) => {
-        if (obj.isMesh && obj.material && obj.material !== trunkMat) {
-          obj.material.dispose();
-        }
-      });
+  function apply(t = 0) {
+    for (const item of items) {
+      item.node.rotation.set(
+        Math.cos(t * item.speed * 0.7 + item.phase) * 0.015,
+        item.rotY,
+        Math.sin(t * item.speed + item.phase) * 0.025
+      );
     }
-  };
+  }
+
+  function dispose() {
+    trunkGeo.dispose();
+    lowGeo.dispose();
+    topGeo.dispose();
+    trunkMat.dispose();
+    leafMats.forEach((m) => m.dispose());
+  }
+
+  return { group: root, apply, dispose };
 }
 
 export function setupScene9(options = {}) {
   const {
     modelPath = './assets/models/scene9.glb',
     groundY = 0,
+    treeGroundY = 0.08,
     runDirection = [1, 0, 0],
     dogChickenSpeed = 0.85,
     runAnimTimeScale = 1.85,
@@ -220,6 +204,8 @@ export function setupScene9(options = {}) {
     rainCount = 260,
     rainHeightOffset = 0.02,
     rainExtraHeight = 0.85,
+    treeCount = 5,
+    treeScale = 1.5,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -240,7 +226,19 @@ export function setupScene9(options = {}) {
   const contentRoot = new THREE.Group();
   group.add(contentRoot);
 
-  const treeController = createARTrees(contentRoot, groundY);
+  // Create trees immediately at explicit treeGroundY so they stay above the ground plane
+  const initialEntries = [
+    [-0.35, treeGroundY, -0.3, 1.0],
+    [0.35, treeGroundY, -0.3, 1.08],
+    [-0.35, treeGroundY, 0.3, 0.95],
+    [0.35, treeGroundY, 0.3, 1.02],
+    [0.0, treeGroundY, -0.36, 1.12]
+  ]
+    .slice(0, Math.max(1, treeCount))
+    .map(([x, y, z, s]) => ({ x, y, z, s }));
+
+  let treeController = createScene9TreeGroup(initialEntries, treeScale);
+  contentRoot.add(treeController.group);
 
   const hintEl = createTapHintUI(hintStyle);
 
@@ -359,10 +357,7 @@ export function setupScene9(options = {}) {
       Math.max(0.1, max.z - min.z)
     );
 
-    if (Math.abs(min.y) < 2) {
-      surfaceY = min.y;
-      treeController.setBaseY(surfaceY);
-    }
+    surfaceY = treeGroundY;
 
     if (dogChickenEntries.length > 0) {
       const avg = new THREE.Vector3();
@@ -700,6 +695,7 @@ export function setupScene9(options = {}) {
     if (treeController) {
       contentRoot.remove(treeController.group);
       treeController.dispose();
+      treeController = null;
     }
 
     contentRoot.remove(hintSprite, rippleSprite);
