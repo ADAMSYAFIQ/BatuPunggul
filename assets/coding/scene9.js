@@ -79,21 +79,19 @@ function createTapHintUI(hintStyle = {}) {
   return hint;
 }
 
-// Build 5 low-poly trees at explicit coordinates around the ground plane
-function buildDirectTrees(parent, groundTopY = 0, scale = 0.22) {
+// Trees sized in local marker/scene units (~0.25 tall) so they show clearly in AR
+function createARTrees(parent, baseY = 0) {
   const existing = parent.getObjectByName('Scene9Trees');
-  if (existing) {
-    parent.remove(existing);
-  }
+  if (existing) parent.remove(existing);
 
-  const trunkGeo = new THREE.CylinderGeometry(0.08, 0.12, 0.45, 6);
-  trunkGeo.translate(0, 0.225, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.015, 0.024, 0.08, 6);
+  trunkGeo.translate(0, 0.04, 0);
 
-  const lowGeo = new THREE.ConeGeometry(0.55, 0.75, 7);
-  lowGeo.translate(0, 0.75, 0);
+  const lowGeo = new THREE.ConeGeometry(0.095, 0.13, 7);
+  lowGeo.translate(0, 0.135, 0);
 
-  const topGeo = new THREE.ConeGeometry(0.4, 0.6, 7);
-  topGeo.translate(0, 1.12, 0);
+  const topGeo = new THREE.ConeGeometry(0.07, 0.105, 7);
+  topGeo.translate(0, 0.195, 0);
 
   const trunkMat = new THREE.MeshBasicMaterial({
     color: 0x6b4423,
@@ -101,19 +99,19 @@ function buildDirectTrees(parent, groundTopY = 0, scale = 0.22) {
   });
 
   const colors = [0x2e7d32, 0x388e54, 0x43a047, 0x4caf50, 0x2e7d32];
-  const coords = [
-    [-1.4, -1.2, 1.0],
-    [1.4, -1.2, 1.1],
-    [-1.4, 1.2, 0.95],
-    [1.4, 1.2, 1.05],
-    [0.0, -1.45, 1.15]
+  const spots = [
+    [-0.36, -0.32, 1.0],
+    [0.36, -0.32, 1.05],
+    [-0.36, 0.32, 0.95],
+    [0.36, 0.32, 1.0],
+    [0.0, -0.38, 1.1]
   ];
 
   const treeGroup = new THREE.Group();
   treeGroup.name = 'Scene9Trees';
 
   const animatedTrees = [];
-  coords.forEach(([x, z, s], i) => {
+  spots.forEach(([x, z, s], i) => {
     const leafMat = new THREE.MeshBasicMaterial({
       color: colors[i % colors.length],
       side: THREE.DoubleSide
@@ -131,9 +129,9 @@ function buildDirectTrees(parent, groundTopY = 0, scale = 0.22) {
     });
 
     single.add(trunk, low, top);
-    single.position.set(x, groundTopY, z);
+    single.position.set(x, baseY, z);
     single.rotation.y = i * 1.3;
-    single.scale.setScalar(s * scale);
+    single.scale.setScalar(s);
 
     treeGroup.add(single);
     animatedTrees.push({
@@ -148,6 +146,9 @@ function buildDirectTrees(parent, groundTopY = 0, scale = 0.22) {
 
   return {
     group: treeGroup,
+    setBaseY(y) {
+      treeGroup.position.y = y;
+    },
     apply(t = 0) {
       for (const item of animatedTrees) {
         item.node.rotation.set(
@@ -239,8 +240,7 @@ export function setupScene9(options = {}) {
   const contentRoot = new THREE.Group();
   group.add(contentRoot);
 
-  // Create trees right away on contentRoot so they are always present in AR & 3D
-  let treeController = buildDirectTrees(contentRoot, groundY, 0.22);
+  const treeController = createARTrees(contentRoot, groundY);
 
   const hintEl = createTapHintUI(hintStyle);
 
@@ -359,31 +359,10 @@ export function setupScene9(options = {}) {
       Math.max(0.1, max.z - min.z)
     );
 
-    surfaceY = min.y;
-
-    // Position trees cleanly around the model's X/Z footprint
-    const spreadX = Math.max(0.25, size.x * 0.42);
-    const spreadZ = Math.max(0.25, size.z * 0.42);
-    const treeUnitScale = Math.max(0.08, Math.min(size.x, size.z) * 0.22);
-
-    if (treeController) {
-      contentRoot.remove(treeController.group);
-      treeController.dispose();
+    if (Math.abs(min.y) < 2) {
+      surfaceY = min.y;
+      treeController.setBaseY(surfaceY);
     }
-    treeController = buildDirectTrees(contentRoot, surfaceY, treeUnitScale);
-    const treeChildren = treeController.group.children;
-    const customOffsets = [
-      [-spreadX, -spreadZ, 1.0],
-      [spreadX, -spreadZ, 1.1],
-      [-spreadX, spreadZ, 0.95],
-      [spreadX, spreadZ, 1.05],
-      [0, -spreadZ * 1.1, 1.15]
-    ];
-    treeChildren.forEach((child, idx) => {
-      const [ox, oz, s] = customOffsets[idx] || [0, 0, 1];
-      child.position.set(ox, surfaceY, oz);
-      child.scale.setScalar(s * treeUnitScale);
-    });
 
     if (dogChickenEntries.length > 0) {
       const avg = new THREE.Vector3();
@@ -721,7 +700,6 @@ export function setupScene9(options = {}) {
     if (treeController) {
       contentRoot.remove(treeController.group);
       treeController.dispose();
-      treeController = null;
     }
 
     contentRoot.remove(hintSprite, rippleSprite);
