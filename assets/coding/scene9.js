@@ -119,33 +119,33 @@ function createSceneTrees(groundY = 0) {
   });
 
   const foliageDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x2d6a4f,
-    roughness: 0.8,
+    color: 0x3b8c66,
+    roughness: 0.78,
     metalness: 0.02
   });
 
   const foliageMidMat = new THREE.MeshStandardMaterial({
-    color: 0x40916c,
-    roughness: 0.78,
+    color: 0x52b788,
+    roughness: 0.75,
     metalness: 0.02
   });
 
   const trunkGeo = new THREE.CylinderGeometry(0.024, 0.038, 0.22, 7);
   trunkGeo.translate(0, 0.11, 0);
 
-  const tier1Geo = new THREE.ConeGeometry(0.165, 0.24, 7);
+  const tier1Geo = new THREE.ConeGeometry(0.19, 0.24, 7);
   tier1Geo.translate(0, 0.26, 0);
 
-  const tier2Geo = new THREE.ConeGeometry(0.125, 0.2, 7);
+  const tier2Geo = new THREE.ConeGeometry(0.145, 0.2, 7);
   tier2Geo.translate(0, 0.39, 0);
 
   const placements = [
-    { x: -0.45, z: -0.36, scale: 1.05, foliage: foliageDarkMat },
-    { x: -0.18, z: -0.44, scale: 1.2, foliage: foliageMidMat },
-    { x: 0.24, z: -0.42, scale: 0.95, foliage: foliageDarkMat },
-    { x: 0.48, z: -0.3, scale: 1.12, foliage: foliageMidMat },
-    { x: -0.48, z: 0.28, scale: 0.9, foliage: foliageMidMat },
-    { x: 0.46, z: 0.32, scale: 1.08, foliage: foliageDarkMat }
+    { x: -0.52, z: -0.44, scale: 1.05, foliage: foliageDarkMat },
+    { x: -0.2, z: -0.52, scale: 1.18, foliage: foliageMidMat },
+    { x: 0.24, z: -0.5, scale: 0.98, foliage: foliageDarkMat },
+    { x: 0.54, z: -0.38, scale: 1.12, foliage: foliageMidMat },
+    { x: -0.54, z: 0.36, scale: 0.95, foliage: foliageMidMat },
+    { x: 0.52, z: 0.4, scale: 1.08, foliage: foliageDarkMat }
   ];
 
   const treeNodes = [];
@@ -175,7 +175,7 @@ function createSceneTrees(groundY = 0) {
     const spanZ = Math.max(0.2, max.z - min.z);
     const centerX = (min.x + max.x) * 0.5;
     const centerZ = (min.z + max.z) * 0.5;
-    const scaleFactor = Math.max(0.65, Math.min(spanX, spanZ) / 0.9);
+    const scaleFactor = Math.max(0.7, Math.min(spanX, spanZ) / 0.85);
     const yLift = 0.003;
 
     for (const item of treeNodes) {
@@ -247,10 +247,10 @@ export function setupScene9(options = {}) {
     hintColor = 0xffc857,
     hintSize = 0.14,
     hintHeight = 0.04,
-    rainCount = 260,
-    rainLength = 0.09,
+    rainCount = 240,
+    rainLength = 0.085,
     rainHeightOffset = 0.03,
-    rainExtraHeight = 0.9,
+    rainExtraHeight = 0.85,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
@@ -329,12 +329,12 @@ export function setupScene9(options = {}) {
   }
 
   const bounds = {
-    minX: -0.75,
-    maxX: 0.75,
-    minZ: -0.75,
-    maxZ: 0.75,
+    minX: -0.5,
+    maxX: 0.5,
+    minZ: -0.5,
+    maxZ: 0.5,
     minY: groundY + rainHeightOffset,
-    maxY: groundY + rainHeightOffset + 1.1
+    maxY: groundY + rainHeightOffset + 1.0
   };
 
   /* ---------- Rain (3D Line Streaks) ---------- */
@@ -374,7 +374,7 @@ export function setupScene9(options = {}) {
   const rainMat = new THREE.LineBasicMaterial({
     color: 0xe0f2fe,
     transparent: true,
-    opacity: 0.75,
+    opacity: 0.72,
     depthWrite: false
   });
 
@@ -423,9 +423,9 @@ export function setupScene9(options = {}) {
 
     const cx = (min.x + max.x) * 0.5;
     const cz = (min.z + max.z) * 0.5;
-    const w = Math.max(0.85, size.x * 1.35);
-    const d = Math.max(0.85, size.z * 1.35);
-    const h = Math.max(0.8, size.y * 1.3 + rainExtraHeight);
+    const w = Math.max(0.5, size.x * 0.98);
+    const d = Math.max(0.5, size.z * 0.98);
+    const h = Math.max(0.7, size.y * 1.2 + rainExtraHeight);
 
     bounds.minX = cx - w * 0.5;
     bounds.maxX = cx + w * 0.5;
