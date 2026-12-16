@@ -34,35 +34,48 @@ function createAudio(url, { volume = 0.7, loop = false } = {}) {
   return audio;
 }
 
-function createTapHintUI() {
+function createTapHintUI(hintStyle = {}) {
   const existing = document.getElementById('scene9-tap-hint');
   if (existing) existing.remove();
+
+  const host =
+    document.getElementById('ar-container') ||
+    document.getElementById('viewer-3d-stage') ||
+    document.body;
 
   const hint = document.createElement('div');
   hint.id = 'scene9-tap-hint';
   hint.className = 'scene9-tap-hint';
-  hint.textContent = 'Klik / ketik pada watak untuk berlari';
-  hint.style.cssText = [
-    'position: fixed',
-    'left: 50%',
-    'bottom: 84px',
-    'transform: translateX(-50%)',
-    'z-index: 40',
-    'padding: 8px 16px',
-    'border-radius: 999px',
-    'background: rgba(15, 23, 42, 0.82)',
-    'color: #f8fafc',
-    'font-family: system-ui, -apple-system, sans-serif',
-    'font-size: 13px',
-    'font-weight: 600',
-    'letter-spacing: 0.01em',
-    'box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28)',
-    'backdrop-filter: blur(6px)',
-    'pointer-events: none',
-    'transition: opacity 0.25s ease, transform 0.25s ease'
-  ].join(';');
+  hint.textContent = 'Klik / ketik pada watak untuk berlari!';
 
-  document.body.appendChild(hint);
+  Object.assign(
+    hint.style,
+    {
+      position: 'fixed',
+      top: '76px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      maxWidth: 'min(92vw, 420px)',
+      background: 'rgba(15, 23, 42, 0.94)',
+      color: '#ffffff',
+      padding: '10px 18px',
+      borderRadius: '999px',
+      border: '2px solid #ffc857',
+      fontFamily: 'sans-serif',
+      fontSize: '15px',
+      fontWeight: 'bold',
+      lineHeight: '1.3',
+      textAlign: 'center',
+      zIndex: '35',
+      opacity: '1',
+      transition: 'opacity 0.3s ease',
+      pointerEvents: 'none',
+      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)'
+    },
+    hintStyle
+  );
+
+  host.appendChild(hint);
   return hint;
 }
 
@@ -137,7 +150,6 @@ function createSceneTrees(groundY = 0) {
     const centerX = (min.x + max.x) * 0.5;
     const centerZ = (min.z + max.z) * 0.5;
 
-    // Detect flat ground/plane mesh top Y if one exists, otherwise use scene min.y
     let surfaceY = min.y;
     let widestArea = 0;
     gltfRoot.traverse((obj) => {
@@ -231,6 +243,7 @@ export function setupScene9(options = {}) {
     rainVolume = 0.45,
     runAudioPath = './assets/audio/run.mp3',
     runVolume = 0.75,
+    hintStyle = {},
     initialLang = 'murut',
     onRunToggle = null,
     onAudioStateChange = null
@@ -248,17 +261,11 @@ export function setupScene9(options = {}) {
   const { treesGroup, alignTreesToScene, disposeTrees } = createSceneTrees(groundY);
   contentRoot.add(treesGroup);
 
-  const hintEl = createTapHintUI();
+  const hintEl = createTapHintUI(hintStyle);
 
   function updateHintVisibility() {
     if (!hintEl || disposed) return;
-    if (isRunning) {
-      hintEl.style.opacity = '0';
-      hintEl.style.transform = 'translateX(-50%) translateY(6px)';
-    } else {
-      hintEl.style.opacity = '1';
-      hintEl.style.transform = 'translateX(-50%) translateY(0)';
-    }
+    hintEl.style.opacity = isRunning ? '0' : '1';
   }
 
   const moveDir = new THREE.Vector3(...runDirection);
