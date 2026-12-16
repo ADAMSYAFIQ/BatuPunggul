@@ -107,26 +107,28 @@ function createRiverRippleTexture() {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 256, 256);
 
+  // Flow lines along the stream
   ctx.strokeStyle = 'rgba(224, 242, 254, 0.35)';
-  ctx.lineWidth = 3;
-  for (let i = 0; i < 12; i++) {
-    const x = ((i + 0.5) / 12) * 256;
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 10; i++) {
+    const y = ((i + 0.5) / 10) * 256;
     ctx.beginPath();
-    ctx.moveTo(x, 12);
-    ctx.lineTo(x, 244);
+    ctx.moveTo(12, y);
+    ctx.lineTo(244, y);
     ctx.stroke();
   }
 
+  // Gentle water ripples
   const rings = [
-    { cx: 74, cy: 66, r: 22 },
-    { cx: 178, cy: 132, r: 28 },
-    { cx: 98, cy: 196, r: 20 }
+    { cx: 68, cy: 76, r: 22 },
+    { cx: 164, cy: 148, r: 26 },
+    { cx: 215, cy: 92, r: 18 }
   ];
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
   ctx.lineWidth = 2.5;
   rings.forEach(({ cx, cy, r }) => {
     ctx.beginPath();
-    ctx.ellipse(cx, cy, r * 0.75, r * 1.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, r * 1.25, r * 0.72, 0, 0, Math.PI * 2);
     ctx.stroke();
   });
 
@@ -134,7 +136,7 @@ function createRiverRippleTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 2);
+  tex.repeat.set(3, 1);
   tex.needsUpdate = true;
   return tex;
 }
@@ -150,12 +152,13 @@ function seededRandom(seed) {
 function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const {
     seed = 6,
-    grassCount = 48,
-    pebbleCount = 24,
-    treeCount = 8,
-    sparkleCount = 28,
+    grassCount = 44,
+    pebbleCount = 20,
+    treeCount = 7,
+    sparkleCount = 26,
     riverFlowSpeed = 0.35,
-    riverWidthRatio = 0.16,
+    riverEdge = 'bottom', // 'bottom' (+Z) or 'right' (+X)
+    riverStripRatio = 0.17,
     avoidPoints = [],
     clearanceRadius = 0.16
   } = options;
@@ -169,30 +172,70 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const min = targetHolder.worldToLocal(box.min.clone());
   const max = targetHolder.worldToLocal(box.max.clone());
 
-  let topY = max.y;
-  let riverMinX = max.x - (max.x - min.x) * riverWidthRatio;
-  let riverMaxX = max.x;
-  let riverMinZ = min.z;
-  let riverMaxZ = max.z;
-  let foundRiverMesh = false;
+  // Identify largest flat ground/top mesh for surface raycasting
+  let groundMesh = gltfRoot;
+  let bestArea = 0;
+  gltfRoot.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const b = new THREE.Box3().setFromObject(obj);
+    if (b.isEmpty()) return;
+    const lMin = targetHolder.worldToLocal(b.min.clone());
+    const lMax = targetHolder.worldToLocal(b.max.clone());
+    const area = Math.abs((lMax.x - lMin.x) * (lMax.z - lMin.z));
+    if (area > bestArea) {
+      bestArea = area;
+      groundMesh = obj;
+    }
+  });
 
+  // Determine river strip bounds (bottom +Z in Screenshot_34)
+  const isBottom = riverEdge === 'bottom';
+  let riverMinX = min.x + 0.02;
+  let riverMaxX = max.x - 0.02;
+  let riverMinZ = isBottom ? max.z - (max.z - min.z) * riverStripRatio : min.z + 0.02;
+  let riverMaxZ = isBottom ? max.z - 0.01 : max.z - 0.02;
+  let riverY = max.y;
+
+  if (!isBottom) {
+    riverMinX = max.x - (max.x - min.x) * riverStripRatio;
+    riverMaxX = max.x - 0.01;
+    riverMinZ = min.z + 0.02;
+    riverMaxZ = max.z - 0.02;
+  }
+
+  // Check if a named river/water submesh exists
   gltfRoot.traverse((obj) => {
     if (!obj.isMesh) return;
     const name = (obj.name || '').toLowerCase();
-    const mBox = new THREE.Box3().setFromObject(obj);
-    if (mBox.isEmpty()) return;
-    const mMin = targetHolder.worldToLocal(mBox.min.clone());
-    const mMax = targetHolder.worldToLocal(mBox.max.clone());
-
     if (name.includes('river') || name.includes('water') || name.includes('stream')) {
-      foundRiverMesh = true;
-      riverMinX = mMin.x;
-      riverMaxX = mMax.x;
-      riverMinZ = mMin.z;
-      riverMaxZ = mMax.z;
-      topY = Math.max(topY, mMax.y);
+      const mBox = new THREE.Box3().setFromObject(obj);
+      if (!mBox.isEmpty()) {
+        const mMin = targetHolder.worldToLocal(mBox.min.clone());
+        const mMax = targetHolder.worldToLocal(mBox.max.clone());
+        riverMinX = mMin.x;
+        riverMaxX = mMax.x;
+        riverMinZ = mMin.z;
+        riverMaxZ = mMax.z;
+        riverY = Math.max(riverY, mMax.y);
+      }
     }
   });
+
+  const raycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
+
+  function sampleGroundY(x, z) {
+    rayOrigin.set(x, max.y + 0.5, z);
+    targetHolder.localToWorld(rayOrigin);
+    raycaster.set(rayOrigin, rayDown);
+    const hits = raycaster.intersectObject(groundMesh, true);
+    if (!hits.length) return null;
+    const localPt = targetHolder.worldToLocal(hits[0].point.clone());
+    // Reject steep cliff walls so props stay on the top plateau
+    if (localPt.y < max.y - 0.08) return null;
+    return localPt.y;
+  }
 
   const extrasGroup = new THREE.Group();
   extrasGroup.name = 'Scene6DioramaExtras';
@@ -201,14 +244,16 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const disposables = [];
   const rand = seededRandom(seed);
 
-  /* ---------- River Ripples + Sparkles ---------- */
+  /* ---------- 1. Animated River Ripples + Sparkles ---------- */
   const rWidth = Math.max(0.05, riverMaxX - riverMinX);
-  const rDepth = Math.max(0.1, riverMaxZ - riverMinZ);
+  const rDepth = Math.max(0.04, riverMaxZ - riverMinZ);
   const rCenterX = (riverMinX + riverMaxX) * 0.5;
   const rCenterZ = (riverMinZ + riverMaxZ) * 0.5;
+  const sampledRiverY = sampleGroundY(rCenterX, rCenterZ);
+  const waterSurfaceY = (sampledRiverY !== null ? sampledRiverY : riverY) + 0.004;
 
   const rippleTex = createRiverRippleTexture();
-  const rippleGeo = new THREE.PlaneGeometry(rWidth * 0.92, rDepth * 0.94);
+  const rippleGeo = new THREE.PlaneGeometry(rWidth * 0.96, rDepth * 0.88);
   rippleGeo.rotateX(-Math.PI / 2);
   const rippleMat = new THREE.MeshBasicMaterial({
     map: rippleTex,
@@ -217,7 +262,7 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
     depthWrite: false
   });
   const ripplePlane = new THREE.Mesh(rippleGeo, rippleMat);
-  ripplePlane.position.set(rCenterX, topY + 0.004, rCenterZ);
+  ripplePlane.position.set(rCenterX, waterSurfaceY, rCenterZ);
   ripplePlane.renderOrder = 4;
   extrasGroup.add(ripplePlane);
   disposables.push(rippleTex, rippleGeo, rippleMat);
@@ -225,8 +270,8 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const sparklePositions = new Float32Array(sparkleCount * 3);
   const sparklePhases = new Float32Array(sparkleCount);
   for (let i = 0; i < sparkleCount; i++) {
-    sparklePositions[i * 3] = riverMinX + 0.015 + rand() * Math.max(0.01, rWidth - 0.03);
-    sparklePositions[i * 3 + 1] = topY + 0.012 + rand() * 0.025;
+    sparklePositions[i * 3] = riverMinX + rand() * rWidth;
+    sparklePositions[i * 3 + 1] = waterSurfaceY + 0.008 + rand() * 0.015;
     sparklePositions[i * 3 + 2] = riverMinZ + rand() * rDepth;
     sparklePhases[i] = rand() * Math.PI * 2;
   }
@@ -235,7 +280,7 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   sparkleGeo.setAttribute('position', sparkleAttr);
   const sparkleMat = new THREE.PointsMaterial({
     color: 0xe0f2fe,
-    size: 0.014,
+    size: 0.012,
     transparent: true,
     opacity: 0.85,
     blending: THREE.AdditiveBlending,
@@ -246,11 +291,11 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   extrasGroup.add(sparkles);
   disposables.push(sparkleGeo, sparkleMat);
 
-  /* ---------- Clearing Bounds & Clearance Helper ---------- */
-  const landMinX = min.x + 0.05;
-  const landMaxX = (foundRiverMesh ? riverMinX : riverMinX) - 0.04;
-  const landMinZ = min.z + 0.05;
-  const landMaxZ = max.z - 0.05;
+  /* ---------- 2. Land Clearing Bounds (Strictly Inside Plateau & Above River) ---------- */
+  const landMinX = min.x + 0.06;
+  const landMaxX = max.x - 0.06;
+  const landMinZ = min.z + 0.06;
+  const landMaxZ = (isBottom ? riverMinZ : max.z) - 0.03;
 
   function isValidLandSpot(x, z, extraClearance = 0) {
     if (x < landMinX || x > landMaxX || z < landMinZ || z > landMaxZ) return false;
@@ -264,9 +309,9 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
 
   const dummy = new THREE.Object3D();
 
-  /* ---------- Instanced Grass Tufts ---------- */
-  const bladeGeo = new THREE.ConeGeometry(0.012, 0.036, 4);
-  bladeGeo.translate(0, 0.018, 0);
+  /* ---------- 3. Instanced Grass Tufts ---------- */
+  const bladeGeo = new THREE.ConeGeometry(0.011, 0.032, 4);
+  bladeGeo.translate(0, 0.016, 0);
   const grassMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.85,
@@ -277,16 +322,20 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const grassPalette = ['#4d9b47', '#63b352', '#3f873c'].map((hex) => new THREE.Color(hex));
 
   const grassItems = [];
-  for (let i = 0; i < grassCount * 4 && grassItems.length < grassCount; i++) {
+  for (let i = 0; i < grassCount * 5 && grassItems.length < grassCount; i++) {
     const x = landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
     const z = landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
     if (!isValidLandSpot(x, z, -0.05)) continue;
 
+    const gy = sampleGroundY(x, z);
+    if (gy === null) continue;
+
     grassMesh.setColorAt(grassItems.length, grassPalette[grassItems.length % grassPalette.length]);
     grassItems.push({
       x,
+      y: gy,
       z,
-      s: 0.75 + rand() * 0.7,
+      s: 0.7 + rand() * 0.6,
       rotY: rand() * Math.PI * 2,
       phase: rand() * Math.PI * 2
     });
@@ -296,8 +345,8 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   extrasGroup.add(grassMesh);
   disposables.push(bladeGeo, grassMat);
 
-  /* ---------- Instanced Pebbles ---------- */
-  const pebbleGeo = new THREE.DodecahedronGeometry(0.014, 0);
+  /* ---------- 4. Instanced Pebbles ---------- */
+  const pebbleGeo = new THREE.DodecahedronGeometry(0.012, 0);
   pebbleGeo.scale(1.25, 0.65, 1.0);
   const pebbleMat = new THREE.MeshStandardMaterial({
     color: 0x94a3b8,
@@ -308,17 +357,20 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   pebbleMesh.frustumCulled = false;
 
   let placedPebbles = 0;
-  for (let i = 0; i < pebbleCount * 4 && placedPebbles < pebbleCount; i++) {
-    const nearBank = i % 2 === 0;
-    const x = nearBank
-      ? riverMinX - 0.015 - rand() * 0.08
-      : landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
-    const z = landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
+  for (let i = 0; i < pebbleCount * 5 && placedPebbles < pebbleCount; i++) {
+    const nearBank = i % 2 === 0 && isBottom;
+    const x = landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
+    const z = nearBank
+      ? Math.max(landMinZ, landMaxZ - rand() * 0.08)
+      : landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
     if (!isValidLandSpot(x, z, -0.06)) continue;
 
-    dummy.position.set(x, topY + 0.005, z);
+    const gy = sampleGroundY(x, z);
+    if (gy === null) continue;
+
+    dummy.position.set(x, gy + 0.004, z);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    dummy.scale.setScalar(0.65 + rand() * 0.85);
+    dummy.scale.setScalar(0.65 + rand() * 0.75);
     dummy.updateMatrix();
     pebbleMesh.setMatrixAt(placedPebbles, dummy.matrix);
     placedPebbles++;
@@ -328,11 +380,11 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   extrasGroup.add(pebbleMesh);
   disposables.push(pebbleGeo, pebbleMat);
 
-  /* ---------- Instanced Low-Poly Trees ---------- */
-  const trunkGeo = new THREE.CylinderGeometry(0.011, 0.016, 0.065, 6);
-  trunkGeo.translate(0, 0.0325, 0);
-  const crownGeo = new THREE.ConeGeometry(0.055, 0.12, 7);
-  crownGeo.translate(0, 0.115, 0);
+  /* ---------- 5. Instanced Low-Poly Trees (Inset Inside Plateau) ---------- */
+  const trunkGeo = new THREE.CylinderGeometry(0.01, 0.015, 0.06, 6);
+  trunkGeo.translate(0, 0.03, 0);
+  const crownGeo = new THREE.ConeGeometry(0.05, 0.11, 7);
+  crownGeo.translate(0, 0.105, 0);
 
   const trunkMat = new THREE.MeshStandardMaterial({
     color: 0x6b4423,
@@ -353,25 +405,23 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const crownPalette = ['#2f6f3e', '#3b8248', '#275c34'].map((hex) => new THREE.Color(hex));
   const treeItems = [];
 
-  for (let i = 0; i < treeCount * 6 && treeItems.length < treeCount; i++) {
-    const edgePick = i % 3;
-    const x =
-      edgePick === 0
-        ? landMinX + rand() * 0.14
-        : landMinX + rand() * Math.max(0.08, landMaxX - landMinX);
-    const z =
-      edgePick === 1
-        ? landMinZ + rand() * 0.14
-        : landMinZ + rand() * Math.max(0.08, landMaxZ - landMinZ);
+  for (let i = 0; i < treeCount * 8 && treeItems.length < treeCount; i++) {
+    // Keep trees comfortably inside the flat top border so none overhang the edge
+    const x = landMinX + 0.03 + rand() * Math.max(0.06, landMaxX - landMinX - 0.06);
+    const z = landMinZ + 0.03 + rand() * Math.max(0.06, landMaxZ - landMinZ - 0.06);
 
     if (!isValidLandSpot(x, z, 0.03)) continue;
-    if (treeItems.some((t) => Math.hypot(x - t.x, z - t.z) < 0.12)) continue;
+    if (treeItems.some((t) => Math.hypot(x - t.x, z - t.z) < 0.13)) continue;
+
+    const gy = sampleGroundY(x, z);
+    if (gy === null) continue;
 
     crownInst.setColorAt(treeItems.length, crownPalette[treeItems.length % crownPalette.length]);
     treeItems.push({
       x,
+      y: gy,
       z,
-      s: 0.8 + rand() * 0.45,
+      s: 0.75 + rand() * 0.4,
       rotY: rand() * Math.PI * 2,
       phase: rand() * Math.PI * 2
     });
@@ -384,24 +434,25 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   disposables.push(trunkGeo, crownGeo, trunkMat, crownMat);
 
   function update(elapsedTime = 0, delta = 0.016) {
-    rippleTex.offset.y -= riverFlowSpeed * delta;
+    // Scroll ripples along +X (along the bottom river strip)
+    rippleTex.offset.x -= riverFlowSpeed * delta;
 
     const sAttr = sparkleGeo.getAttribute('position');
     for (let i = 0; i < sparkleCount; i++) {
-      const sx = sAttr.getX(i);
+      let sx = sAttr.getX(i) + riverFlowSpeed * 0.25 * delta;
       const sy = sAttr.getY(i);
-      let sz = sAttr.getZ(i) + riverFlowSpeed * 0.28 * delta;
-      if (sz > riverMaxZ) {
-        sz = riverMinZ;
+      const sz = sAttr.getZ(i);
+      if (sx > riverMaxX) {
+        sx = riverMinX;
       }
-      const bob = Math.sin(elapsedTime * 3.2 + sparklePhases[i]) * 0.004;
+      const bob = Math.sin(elapsedTime * 3.2 + sparklePhases[i]) * 0.003;
       sAttr.setXYZ(i, sx, sy + bob * delta * 10, sz);
     }
     sAttr.needsUpdate = true;
 
     for (let i = 0; i < grassItems.length; i++) {
       const g = grassItems[i];
-      dummy.position.set(g.x, topY, g.z);
+      dummy.position.set(g.x, g.y, g.z);
       dummy.rotation.set(0, g.rotY, Math.sin(elapsedTime * 2.4 + g.phase) * 0.08);
       dummy.scale.setScalar(g.s);
       dummy.updateMatrix();
@@ -411,7 +462,7 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
 
     for (let i = 0; i < treeItems.length; i++) {
       const tr = treeItems[i];
-      dummy.position.set(tr.x, topY, tr.z);
+      dummy.position.set(tr.x, tr.y, tr.z);
       dummy.rotation.set(0, tr.rotY, Math.sin(elapsedTime * 1.1 + tr.phase) * 0.025);
       dummy.scale.setScalar(tr.s);
       dummy.updateMatrix();
@@ -1196,6 +1247,7 @@ export function setupScene6(options = {}) {
       }
       dioramaExtras = attachScene6DioramaExtras(sceneHolder, gltf.scene, {
         seed: 6,
+        riverEdge: 'bottom',
         avoidPoints: collectAvoidPoints(),
         clearanceRadius: Math.max(0.16, circleRadius * 0.85),
         ...dioramaExtrasOptions
