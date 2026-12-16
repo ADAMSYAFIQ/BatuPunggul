@@ -1088,6 +1088,7 @@ export function setupScene8(options = {}) {
     update,
     triggerThunderstorm,
     handlePointerTap,
+    handleTap: handlePointerTap,
     dispose,
     setHintVisible,
     stopAllAudio,
