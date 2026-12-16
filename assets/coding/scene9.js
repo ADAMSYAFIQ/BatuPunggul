@@ -2,26 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-function createRainStreakTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-
-  const grad = ctx.createLinearGradient(0, 0, 0, 128);
-  grad.addColorStop(0, 'rgba(219, 234, 254, 0)');
-  grad.addColorStop(0.35, 'rgba(219, 234, 254, 0.75)');
-  grad.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
-
-  ctx.fillStyle = grad;
-  ctx.fillRect(12, 0, 8, 128);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 function createRingTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -133,7 +113,7 @@ function createSceneTrees(groundY = 0) {
   treesGroup.visible = true;
 
   const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x5c3d28,
+    color: 0x6b4423,
     roughness: 0.9,
     metalness: 0.05
   });
@@ -150,13 +130,13 @@ function createSceneTrees(groundY = 0) {
     metalness: 0.02
   });
 
-  const trunkGeo = new THREE.CylinderGeometry(0.022, 0.036, 0.22, 7);
+  const trunkGeo = new THREE.CylinderGeometry(0.024, 0.038, 0.22, 7);
   trunkGeo.translate(0, 0.11, 0);
 
-  const tier1Geo = new THREE.ConeGeometry(0.14, 0.24, 7);
+  const tier1Geo = new THREE.ConeGeometry(0.165, 0.24, 7);
   tier1Geo.translate(0, 0.26, 0);
 
-  const tier2Geo = new THREE.ConeGeometry(0.105, 0.2, 7);
+  const tier2Geo = new THREE.ConeGeometry(0.125, 0.2, 7);
   tier2Geo.translate(0, 0.39, 0);
 
   const placements = [
@@ -190,7 +170,7 @@ function createSceneTrees(groundY = 0) {
     treeNodes.push({ node: tree, baseX: p.x, baseZ: p.z, baseScale: p.scale });
   });
 
-  function alignTreesToBounds(min, max, surfaceY) {
+  function alignTreesToBounds(min, max, targetSurfaceY) {
     const spanX = Math.max(0.2, max.x - min.x);
     const spanZ = Math.max(0.2, max.z - min.z);
     const centerX = (min.x + max.x) * 0.5;
@@ -201,7 +181,7 @@ function createSceneTrees(groundY = 0) {
     for (const item of treeNodes) {
       item.node.position.set(
         centerX + item.baseX * scaleFactor,
-        surfaceY + yLift,
+        targetSurfaceY + yLift,
         centerZ + item.baseZ * scaleFactor
       );
       item.node.scale.setScalar(item.baseScale * scaleFactor);
@@ -267,9 +247,9 @@ export function setupScene9(options = {}) {
     hintColor = 0xffc857,
     hintSize = 0.14,
     hintHeight = 0.04,
-    rainCount = 500,
-    rainSize = 7,
-    rainHeightOffset = 0.05,
+    rainCount = 260,
+    rainLength = 0.09,
+    rainHeightOffset = 0.03,
     rainExtraHeight = 0.9,
     rainAudioPath = './assets/audio/rain.mp3',
     rainVolume = 0.45,
@@ -357,16 +337,29 @@ export function setupScene9(options = {}) {
     maxY: groundY + rainHeightOffset + 1.1
   };
 
-  /* ---------- Rain (Points + Streak Texture) ---------- */
-  const rainPositions = new Float32Array(rainCount * 3);
+  /* ---------- Rain (3D Line Streaks) ---------- */
+  const vx = -0.18;
+  const vy = -1.6;
+  const vz = 0.08;
+  const velVec = new THREE.Vector3(vx, vy, vz).normalize().multiplyScalar(rainLength);
+
+  const rainLinePositions = new Float32Array(rainCount * 6);
   const rainSpeeds = new Float32Array(rainCount);
 
   function respawnDrop(i, randomY = false) {
-    rainPositions[i * 3] = bounds.minX + Math.random() * (bounds.maxX - bounds.minX);
-    rainPositions[i * 3 + 1] = randomY
+    const x = bounds.minX + Math.random() * (bounds.maxX - bounds.minX);
+    const y = randomY
       ? bounds.minY + Math.random() * (bounds.maxY - bounds.minY)
       : bounds.maxY;
-    rainPositions[i * 3 + 2] = bounds.minZ + Math.random() * (bounds.maxZ - bounds.minZ);
+    const z = bounds.minZ + Math.random() * (bounds.maxZ - bounds.minZ);
+
+    const base = i * 6;
+    rainLinePositions[base] = x;
+    rainLinePositions[base + 1] = y;
+    rainLinePositions[base + 2] = z;
+    rainLinePositions[base + 3] = x + velVec.x;
+    rainLinePositions[base + 4] = y + velVec.y;
+    rainLinePositions[base + 5] = z + velVec.z;
   }
 
   for (let i = 0; i < rainCount; i++) {
@@ -375,24 +368,20 @@ export function setupScene9(options = {}) {
   }
 
   const rainGeo = new THREE.BufferGeometry();
-  const rainPosAttr = new THREE.BufferAttribute(rainPositions, 3);
+  const rainPosAttr = new THREE.BufferAttribute(rainLinePositions, 3);
   rainGeo.setAttribute('position', rainPosAttr);
 
-  const rainTex = createRainStreakTexture();
-  const rainMat = new THREE.PointsMaterial({
-    map: rainTex,
+  const rainMat = new THREE.LineBasicMaterial({
     color: 0xe0f2fe,
-    size: rainSize,
     transparent: true,
-    opacity: 0.95,
-    depthWrite: false,
-    sizeAttenuation: false
+    opacity: 0.75,
+    depthWrite: false
   });
 
-  const rainPoints = new THREE.Points(rainGeo, rainMat);
-  rainPoints.frustumCulled = false;
-  rainPoints.renderOrder = 15;
-  group.add(rainPoints);
+  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+  rainLines.frustumCulled = false;
+  rainLines.renderOrder = 15;
+  group.add(rainLines);
 
   function fitBoundsAndTravelLimit(obj) {
     group.updateMatrixWorld(true);
@@ -696,18 +685,21 @@ export function setupScene9(options = {}) {
       }
     }
 
-    const vx = -0.18;
-    const vy = -1.6;
-    const vz = 0.08;
-
     for (let i = 0; i < rainCount; i++) {
-      const idx = i * 3;
       const spd = rainSpeeds[i];
-      rainPositions[idx] += vx * spd * dt;
-      rainPositions[idx + 1] += vy * spd * dt;
-      rainPositions[idx + 2] += vz * spd * dt;
+      const dx = vx * spd * dt;
+      const dy = vy * spd * dt;
+      const dz = vz * spd * dt;
 
-      if (rainPositions[idx + 1] < bounds.minY) {
+      const base = i * 6;
+      rainLinePositions[base] += dx;
+      rainLinePositions[base + 1] += dy;
+      rainLinePositions[base + 2] += dz;
+      rainLinePositions[base + 3] += dx;
+      rainLinePositions[base + 4] += dy;
+      rainLinePositions[base + 5] += dz;
+
+      if (rainLinePositions[base + 1] < bounds.minY) {
         respawnDrop(i, false);
       }
     }
@@ -744,10 +736,9 @@ export function setupScene9(options = {}) {
     rippleMat.dispose();
     ringTex.dispose();
 
-    group.remove(rainPoints);
+    group.remove(rainLines);
     rainGeo.dispose();
     rainMat.dispose();
-    rainTex.dispose();
 
     contentRoot.traverse((obj) => {
       if (obj.geometry) obj.geometry.dispose();
@@ -786,4 +777,3 @@ export function setupScene9(options = {}) {
     }
   };
 }
-
