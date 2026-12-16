@@ -170,8 +170,11 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const min = targetHolder.worldToLocal(box.min.clone());
   const max = targetHolder.worldToLocal(box.max.clone());
 
+  // Find the diorama ground/diorama base mesh (largest X*Z footprint)
   let groundMesh = gltfRoot;
+  let groundBox = box.clone();
   let bestArea = 0;
+
   gltfRoot.traverse((obj) => {
     if (!obj.isMesh) return;
     const b = new THREE.Box3().setFromObject(obj);
@@ -182,36 +185,41 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
     if (area > bestArea) {
       bestArea = area;
       groundMesh = obj;
+      groundBox = b.clone();
     }
   });
 
+  const gMin = targetHolder.worldToLocal(groundBox.min.clone());
+  const gMax = targetHolder.worldToLocal(groundBox.max.clone());
+  const plateauTopY = gMax.y;
+
   const isBottom = riverEdge === 'bottom';
-  let riverMinX = min.x + 0.02;
-  let riverMaxX = max.x - 0.02;
-  let riverMinZ = isBottom ? max.z - (max.z - min.z) * riverStripRatio : min.z + 0.02;
-  let riverMaxZ = isBottom ? max.z - 0.01 : max.z - 0.02;
-  let riverY = max.y;
+  let riverMinX = gMin.x + 0.02;
+  let riverMaxX = gMax.x - 0.02;
+  let riverMinZ = isBottom ? gMax.z - (gMax.z - gMin.z) * riverStripRatio : gMin.z + 0.02;
+  let riverMaxZ = isBottom ? gMax.z - 0.01 : gMax.z - 0.02;
 
   if (!isBottom) {
-    riverMinX = max.x - (max.x - min.x) * riverStripRatio;
-    riverMaxX = max.x - 0.01;
-    riverMinZ = min.z + 0.02;
-    riverMaxZ = max.z - 0.02;
+    riverMinX = gMax.x - (gMax.x - gMin.x) * riverStripRatio;
+    riverMaxX = gMax.x - 0.01;
+    riverMinZ = gMin.z + 0.02;
+    riverMaxZ = gMax.z - 0.02;
   }
 
+  let riverMesh = null;
   gltfRoot.traverse((obj) => {
     if (!obj.isMesh) return;
     const name = (obj.name || '').toLowerCase();
     if (name.includes('river') || name.includes('water') || name.includes('stream')) {
       const mBox = new THREE.Box3().setFromObject(obj);
       if (!mBox.isEmpty()) {
+        riverMesh = obj;
         const mMin = targetHolder.worldToLocal(mBox.min.clone());
         const mMax = targetHolder.worldToLocal(mBox.max.clone());
         riverMinX = mMin.x;
         riverMaxX = mMax.x;
         riverMinZ = mMin.z;
         riverMaxZ = mMax.z;
-        riverY = Math.max(riverY, mMax.y);
       }
     }
   });
@@ -220,14 +228,14 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const rayOrigin = new THREE.Vector3();
   const rayDown = new THREE.Vector3(0, -1, 0);
 
-  function sampleGroundY(x, z) {
+  function sampleSurfaceY(x, z, targetObj = groundMesh, minAllowedY = plateauTopY - 0.12) {
     rayOrigin.set(x, max.y + 0.5, z);
     targetHolder.localToWorld(rayOrigin);
     raycaster.set(rayOrigin, rayDown);
-    const hits = raycaster.intersectObject(groundMesh, true);
+    const hits = raycaster.intersectObject(targetObj, true);
     if (!hits.length) return null;
     const localPt = targetHolder.worldToLocal(hits[0].point.clone());
-    if (localPt.y < max.y - 0.08) return null;
+    if (localPt.y < minAllowedY) return null;
     return localPt.y;
   }
 
@@ -243,8 +251,11 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const rDepth = Math.max(0.04, riverMaxZ - riverMinZ);
   const rCenterX = (riverMinX + riverMaxX) * 0.5;
   const rCenterZ = (riverMinZ + riverMaxZ) * 0.5;
-  const sampledRiverY = sampleGroundY(rCenterX, rCenterZ);
-  const waterSurfaceY = (sampledRiverY !== null ? sampledRiverY : riverY) + 0.004;
+
+  const sampledRiver =
+    sampleSurfaceY(rCenterX, rCenterZ, riverMesh || groundMesh, plateauTopY - 0.15) ??
+    plateauTopY;
+  const waterSurfaceY = sampledRiver + 0.002;
 
   const rippleTex = createRiverRippleTexture();
   const rippleGeo = new THREE.PlaneGeometry(rWidth * 0.96, rDepth * 0.88);
@@ -261,13 +272,18 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   extrasGroup.add(ripplePlane);
   disposables.push(rippleTex, rippleGeo, rippleMat);
 
-  const sparkleSurfaceY = waterSurfaceY + 0.002;
+  const sparkleSurfaceY = waterSurfaceY + 0.0015;
   const sparklePositions = new Float32Array(sparkleCount * 3);
   const sparklePhases = new Float32Array(sparkleCount);
   for (let i = 0; i < sparkleCount; i++) {
-    sparklePositions[i * 3] = riverMinX + rand() * rWidth;
-    sparklePositions[i * 3 + 1] = sparkleSurfaceY;
-    sparklePositions[i * 3 + 2] = riverMinZ + rand() * rDepth;
+    const sx = riverMinX + rand() * rWidth;
+    const sz = riverMinZ + rand() * rDepth;
+    const sy =
+      (sampleSurfaceY(sx, sz, riverMesh || groundMesh, plateauTopY - 0.15) ?? sampledRiver) +
+      0.0015;
+    sparklePositions[i * 3] = sx;
+    sparklePositions[i * 3 + 1] = sy;
+    sparklePositions[i * 3 + 2] = sz;
     sparklePhases[i] = rand() * Math.PI * 2;
   }
   const sparkleGeo = new THREE.BufferGeometry();
@@ -287,10 +303,10 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   disposables.push(sparkleGeo, sparkleMat);
 
   /* ---------- 2. Land Clearing Bounds ---------- */
-  const landMinX = min.x + 0.06;
-  const landMaxX = max.x - 0.06;
-  const landMinZ = min.z + 0.06;
-  const landMaxZ = (isBottom ? riverMinZ : max.z) - 0.03;
+  const landMinX = gMin.x + 0.05;
+  const landMaxX = gMax.x - 0.05;
+  const landMinZ = gMin.z + 0.05;
+  const landMaxZ = (isBottom ? riverMinZ : gMax.z) - 0.025;
 
   function isValidLandSpot(x, z, extraClearance = 0) {
     if (x < landMinX || x > landMaxX || z < landMinZ || z > landMaxZ) return false;
@@ -317,12 +333,12 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const grassPalette = ['#4d9b47', '#63b352', '#3f873c'].map((hex) => new THREE.Color(hex));
 
   const grassItems = [];
-  for (let i = 0; i < grassCount * 5 && grassItems.length < grassCount; i++) {
+  for (let i = 0; i < grassCount * 6 && grassItems.length < grassCount; i++) {
     const x = landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
     const z = landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
     if (!isValidLandSpot(x, z, -0.05)) continue;
 
-    const gy = sampleGroundY(x, z);
+    const gy = sampleSurfaceY(x, z);
     if (gy === null) continue;
 
     grassMesh.setColorAt(grassItems.length, grassPalette[grassItems.length % grassPalette.length]);
@@ -352,7 +368,7 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   pebbleMesh.frustumCulled = false;
 
   let placedPebbles = 0;
-  for (let i = 0; i < pebbleCount * 5 && placedPebbles < pebbleCount; i++) {
+  for (let i = 0; i < pebbleCount * 6 && placedPebbles < pebbleCount; i++) {
     const nearBank = i % 2 === 0 && isBottom;
     const x = landMinX + rand() * Math.max(0.05, landMaxX - landMinX);
     const z = nearBank
@@ -360,7 +376,7 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
       : landMinZ + rand() * Math.max(0.05, landMaxZ - landMinZ);
     if (!isValidLandSpot(x, z, -0.06)) continue;
 
-    const gy = sampleGroundY(x, z);
+    const gy = sampleSurfaceY(x, z);
     if (gy === null) continue;
 
     dummy.position.set(x, gy + 0.004, z);
@@ -400,14 +416,14 @@ function attachScene6DioramaExtras(targetHolder, gltfRoot, options = {}) {
   const crownPalette = ['#2f6f3e', '#3b8248', '#275c34'].map((hex) => new THREE.Color(hex));
   const treeItems = [];
 
-  for (let i = 0; i < treeCount * 8 && treeItems.length < treeCount; i++) {
+  for (let i = 0; i < treeCount * 10 && treeItems.length < treeCount; i++) {
     const x = landMinX + 0.03 + rand() * Math.max(0.06, landMaxX - landMinX - 0.06);
     const z = landMinZ + 0.03 + rand() * Math.max(0.06, landMaxZ - landMinZ - 0.06);
 
     if (!isValidLandSpot(x, z, 0.03)) continue;
     if (treeItems.some((t) => Math.hypot(x - t.x, z - t.z) < 0.13)) continue;
 
-    const gy = sampleGroundY(x, z);
+    const gy = sampleSurfaceY(x, z);
     if (gy === null) continue;
 
     crownInst.setColorAt(treeItems.length, crownPalette[treeItems.length % crownPalette.length]);
