@@ -22,6 +22,26 @@ function createRainStreakTexture() {
   return tex;
 }
 
+function createRingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function createAudio(url, { volume = 0.7, loop = false } = {}) {
   if (!url) return null;
   const audio = new Audio(encodeURI(url));
@@ -77,6 +97,34 @@ function createTapHintUI(hintStyle = {}) {
 
   host.appendChild(hint);
   return hint;
+}
+
+function detectGroundSurfaceY(gltfRoot, parentGroup, fallbackY = 0) {
+  parentGroup.updateMatrixWorld(true);
+  const sceneBox = new THREE.Box3().setFromObject(gltfRoot);
+  if (sceneBox.isEmpty()) return fallbackY;
+
+  const min = parentGroup.worldToLocal(sceneBox.min.clone());
+  let surfaceY = min.y;
+  let widestArea = 0;
+
+  gltfRoot.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const meshBox = new THREE.Box3().setFromObject(obj);
+    if (meshBox.isEmpty()) return;
+    const mMin = parentGroup.worldToLocal(meshBox.min.clone());
+    const mMax = parentGroup.worldToLocal(meshBox.max.clone());
+    const w = mMax.x - mMin.x;
+    const d = mMax.z - mMin.z;
+    const h = mMax.y - mMin.y;
+    const area = w * d;
+    if (area > widestArea && h < Math.max(w, d) * 0.35) {
+      widestArea = area;
+      surfaceY = mMax.y;
+    }
+  });
+
+  return surfaceY;
 }
 
 function createSceneTrees(groundY = 0) {
@@ -138,36 +186,11 @@ function createSceneTrees(groundY = 0) {
     treeNodes.push({ node: tree, baseX: p.x, baseZ: p.z, baseScale: p.scale });
   });
 
-  function alignTreesToScene(gltfRoot, parentGroup) {
-    parentGroup.updateMatrixWorld(true);
-    const sceneBox = new THREE.Box3().setFromObject(gltfRoot);
-    if (sceneBox.isEmpty()) return;
-
-    const min = parentGroup.worldToLocal(sceneBox.min.clone());
-    const max = parentGroup.worldToLocal(sceneBox.max.clone());
+  function alignTreesToBounds(min, max, surfaceY) {
     const spanX = Math.max(0.2, max.x - min.x);
     const spanZ = Math.max(0.2, max.z - min.z);
     const centerX = (min.x + max.x) * 0.5;
     const centerZ = (min.z + max.z) * 0.5;
-
-    let surfaceY = min.y;
-    let widestArea = 0;
-    gltfRoot.traverse((obj) => {
-      if (!obj.isMesh) return;
-      const meshBox = new THREE.Box3().setFromObject(obj);
-      if (meshBox.isEmpty()) return;
-      const mMin = parentGroup.worldToLocal(meshBox.min.clone());
-      const mMax = parentGroup.worldToLocal(meshBox.max.clone());
-      const w = mMax.x - mMin.x;
-      const d = mMax.z - mMin.z;
-      const h = mMax.y - mMin.y;
-      const area = w * d;
-      if (area > widestArea && h < Math.max(w, d) * 0.35) {
-        widestArea = area;
-        surfaceY = mMax.y;
-      }
-    });
-
     const scaleFactor = Math.max(0.4, Math.min(spanX, spanZ) / 1.1);
 
     for (const item of treeNodes) {
@@ -182,7 +205,7 @@ function createSceneTrees(groundY = 0) {
 
   return {
     treesGroup,
-    alignTreesToScene,
+    alignTreesToBounds,
     disposeTrees() {
       trunkGeo.dispose();
       tier1Geo.dispose();
@@ -235,6 +258,10 @@ export function setupScene9(options = {}) {
       'ayam',
       'bird'
     ],
+    showHint = true,
+    hintColor = 0xffc857,
+    hintSize = 0.14,
+    hintHeight = 0.04,
     rainCount = 500,
     rainSize = 0.085,
     rainHeightOffset = 0.35,
@@ -253,12 +280,13 @@ export function setupScene9(options = {}) {
   let isRunning = false;
   let mixer = null;
   let loopDistance = typeof maxTravelDistance === 'number' ? maxTravelDistance : 0.6;
+  let surfaceY = groundY;
 
   const group = new THREE.Group();
   const contentRoot = new THREE.Group();
   group.add(contentRoot);
 
-  const { treesGroup, alignTreesToScene, disposeTrees } = createSceneTrees(groundY);
+  const { treesGroup, alignTreesToBounds, disposeTrees } = createSceneTrees(groundY);
   contentRoot.add(treesGroup);
 
   const hintEl = createTapHintUI(hintStyle);
@@ -276,6 +304,44 @@ export function setupScene9(options = {}) {
   const idleActions = [];
   const hitMeshes = [];
   const dogChickenEntries = [];
+
+  const ringAnchor = new THREE.Vector3(0, groundY + hintHeight, 0);
+  let hintVisible = !!showHint;
+  let rippleT = -1;
+
+  const ringTex = createRingTexture();
+  const hintMat = new THREE.SpriteMaterial({
+    map: ringTex,
+    color: new THREE.Color(hintColor),
+    transparent: true,
+    depthTest: false,
+    depthWrite: false
+  });
+  const hintSprite = new THREE.Sprite(hintMat);
+  hintSprite.renderOrder = 10;
+  hintSprite.visible = hintVisible;
+  hintSprite.position.copy(ringAnchor);
+  contentRoot.add(hintSprite);
+
+  const rippleMat = new THREE.SpriteMaterial({
+    map: ringTex,
+    color: new THREE.Color(hintColor),
+    transparent: true,
+    depthTest: false,
+    depthWrite: false
+  });
+  const rippleSprite = new THREE.Sprite(rippleMat);
+  rippleSprite.renderOrder = 11;
+  rippleSprite.visible = false;
+  rippleSprite.position.copy(ringAnchor);
+  contentRoot.add(rippleSprite);
+
+  function triggerRipple() {
+    if (!showHint) return;
+    rippleT = 0;
+    rippleSprite.position.copy(ringAnchor);
+    rippleSprite.visible = true;
+  }
 
   const bounds = {
     minX: -0.75,
@@ -335,6 +401,25 @@ export function setupScene9(options = {}) {
       Math.max(0.1, max.z - min.z)
     );
 
+    surfaceY = detectGroundSurfaceY(obj, contentRoot, min.y);
+    alignTreesToBounds(min, max, surfaceY);
+
+    if (dogChickenEntries.length > 0) {
+      const avg = new THREE.Vector3();
+      for (const entry of dogChickenEntries) {
+        const localPos = contentRoot.worldToLocal(
+          entry.obj.getWorldPosition(new THREE.Vector3())
+        );
+        avg.add(localPos);
+      }
+      avg.divideScalar(dogChickenEntries.length);
+      ringAnchor.set(avg.x, surfaceY + hintHeight, avg.z);
+    } else {
+      ringAnchor.set((min.x + max.x) * 0.5, surfaceY + hintHeight, (min.z + max.z) * 0.5);
+    }
+    hintSprite.position.copy(ringAnchor);
+    rippleSprite.position.copy(ringAnchor);
+
     if (typeof maxTravelDistance !== 'number') {
       const spanAlongDir =
         Math.abs(moveDir.x) * size.x + Math.abs(moveDir.z) * size.z;
@@ -351,7 +436,7 @@ export function setupScene9(options = {}) {
     bounds.maxX = cx + w * 0.5;
     bounds.minZ = cz - d * 0.5;
     bounds.maxZ = cz + d * 0.5;
-    bounds.minY = Math.min(min.y, groundY) + rainHeightOffset;
+    bounds.minY = Math.min(surfaceY, groundY) + rainHeightOffset;
     bounds.maxY = bounds.minY + h;
 
     for (let i = 0; i < rainCount; i++) {
@@ -497,7 +582,6 @@ export function setupScene9(options = {}) {
 
       contentRoot.add(gltf.scene);
       group.updateMatrixWorld(true);
-      alignTreesToScene(gltf.scene, contentRoot);
       collectTargets(gltf.scene);
       fitBoundsAndTravelLimit(gltf.scene);
 
@@ -539,6 +623,8 @@ export function setupScene9(options = {}) {
   function toggleRun(force = null) {
     if (disposed) return;
     isRunning = typeof force === 'boolean' ? force : !isRunning;
+    hintVisible = showHint && !isRunning;
+    triggerRipple();
     playRainAudio();
 
     if (isRunning) {
@@ -580,6 +666,28 @@ export function setupScene9(options = {}) {
 
     if (mixer) {
       mixer.update(dt);
+    }
+
+    hintSprite.visible = hintVisible;
+    if (hintVisible) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3);
+      const s = hintSize * (0.85 + 0.25 * pulse);
+      hintSprite.scale.set(s, s, 1);
+      hintSprite.position.copy(ringAnchor);
+      hintMat.opacity = 0.5 + 0.4 * pulse;
+    }
+
+    if (rippleT >= 0) {
+      rippleT += dt;
+      const p = Math.min(1, rippleT / 0.6);
+      const s = hintSize * (0.8 + 1.8 * p);
+      rippleSprite.scale.set(s, s, 1);
+      rippleSprite.position.copy(ringAnchor);
+      rippleMat.opacity = (1 - p) * 0.8;
+      if (p >= 1) {
+        rippleT = -1;
+        rippleSprite.visible = false;
+      }
     }
 
     const vx = -0.18;
@@ -625,6 +733,11 @@ export function setupScene9(options = {}) {
     }
 
     disposeTrees();
+    contentRoot.remove(hintSprite, rippleSprite);
+    hintMat.dispose();
+    rippleMat.dispose();
+    ringTex.dispose();
+
     group.remove(rainPoints);
     rainGeo.dispose();
     rainMat.dispose();
