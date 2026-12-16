@@ -348,6 +348,26 @@ export function setupScene9(options = {}) {
   const rayOrigin = new THREE.Vector3();
   const rayDown = new THREE.Vector3(0, -1, 0);
 
+  function isCharacterMesh(obj) {
+    let cur = obj;
+    while (cur) {
+      const name = (cur.name || '').toLowerCase();
+      if (
+        name.includes('char') ||
+        name.includes('person') ||
+        name.includes('man') ||
+        name.includes('woman') ||
+        name.includes('human') ||
+        name.includes('armature') ||
+        dogChickenKeywords.some((k) => name.includes(k))
+      ) {
+        return true;
+      }
+      cur = cur.parent;
+    }
+    return false;
+  }
+
   function buildTreesForModel(root) {
     if (treeSet) {
       contentRoot.remove(treeSet.group);
@@ -365,18 +385,26 @@ export function setupScene9(options = {}) {
     const d = max.z - min.z;
     if (!(w > 0) || !(d > 0)) return;
 
+    const groundCandidates = [];
+    root.traverse((obj) => {
+      if (obj.isMesh && !isCharacterMesh(obj)) {
+        groundCandidates.push(obj);
+      }
+    });
+    const rayTargets = groundCandidates.length > 0 ? groundCandidates : [root];
+
     const topY = max.y + 1;
     function castGroundY(x, z) {
       rayOrigin.set(x, topY, z);
       contentRoot.localToWorld(rayOrigin);
       groundRay.set(rayOrigin, rayDown);
-      const hit = groundRay.intersectObject(root, true)[0];
-      if (!hit) return null;
-      return contentRoot.worldToLocal(hit.point.clone()).y;
+      const hits = groundRay.intersectObjects(rayTargets, true);
+      if (!hits.length) return null;
+      return contentRoot.worldToLocal(hits[0].point.clone()).y;
     }
 
-    const insetX = w * 0.14;
-    const insetZ = d * 0.14;
+    const insetX = w * 0.12;
+    const insetZ = d * 0.12;
     const x0 = min.x + insetX;
     const x1 = max.x - insetX;
     const z0 = min.z + insetZ;
@@ -401,7 +429,7 @@ export function setupScene9(options = {}) {
       if (typeof hitY === 'number') {
         entries.push({
           x: px,
-          y: hitY,
+          y: hitY + 0.002,
           z: pz,
           s: 0.85 + ((i * 7) % 5) * 0.08
         });
@@ -823,4 +851,3 @@ export function setupScene9(options = {}) {
     }
   };
 }
-```[cite: 10, 12]
